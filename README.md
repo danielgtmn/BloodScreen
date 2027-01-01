@@ -41,7 +41,8 @@ Released builds update themselves with [Sparkle](https://sparkle-project.org). A
 GitHub does all of it, from building to publishing:
 
 1. Raise `version` in `package.blood` and describe the changes under that version in `CHANGELOG.md`.
-2. Commit, then push a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
+2. Bring both to `main` with a pull request, which has to pass the check.
+3. Push a tag with the same version from there: `git tag v1.2.3 origin/main && git push origin v1.2.3`. A released version can't be changed afterwards.
 
 The [release workflow](.github/workflows/release.yml) tests and builds the app, signs it, has Apple notarise it, makes small updates from the last versions, publishes the release and puts the signed list of versions on the project page. Started by hand, it does everything but publish and keeps the result for a look.
 
