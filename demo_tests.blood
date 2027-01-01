@@ -1,0 +1,18 @@
+namespace bloodscreen.demo
+
+test "every sample desk lays out without overlap and inside the panel" {
+    for n in 1..=MOST {
+        let bounds: Vec<bloodscreen.stage.Rect> = []
+        for s in displays(n) { bounds.push(s.bounds) }
+        assert bounds.len() == n
+        let l = bloodscreen.stage.arrange(bounds, 414.0, 190.0)
+        for i in 0..n {
+            let a = l.screens[i]
+            assert a.x >= 0.0 && a.y >= 0.0 && a.x + a.w <= 414.0 && a.y + a.h <= 190.0
+            for j in 0..i {
+                let b = l.screens[j]
+                assert a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y
+            }
+        }
+    }
+}

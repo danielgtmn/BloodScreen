@@ -1,0 +1,10 @@
+namespace bloodscreen.tour
+
+test "the tour covers everything a desk with several displays offers" {
+    assert steps(false, 3, 2) == [.Brightness, .Pick, .Levels, .Resolution, .Layouts, .Settings]
+}
+
+test "the tour leaves out what is not there" {
+    assert steps(false, 1, 0) == [.Brightness, .Resolution, .Layouts, .Settings]
+    assert steps(true, 3, 2) == [.Brightness, .Levels, .Resolution, .Layouts, .Settings]
+}

@@ -1,0 +1,114 @@
+/// The displays as the panel and the window show them.
+namespace bloodscreen.desk
+
+/// Everything the panel shows about one display.
+pub struct Shown {
+    pub id: u32
+    /// Names the device itself, so a choice about it outlasts unplugging; ids don't.
+    pub key: str
+    pub builtin: bool
+    pub name: str
+    pub bounds: bloodscreen.stage.Rect
+    pub levels: Vec<Reading>
+}
+
+@derive(Copy)
+pub struct Reading { pub control: bloodscreen.ddc.Control, pub percent: u64 }
+
+/// What macOS calls a display, without asking the display itself.
+priv fn name_of(d: bloodscreen.display.Display) -> str needs { bloodscreen.ui.Ui } {
+    if d.builtin { return "Built-in display" }
+    let screens = bloodscreen.ui.Ui.screens(bloodscreen.ui.Ui.class(c"NSScreen"))
+    let key = bloodscreen.ui.text("NSScreenNumber")
+    defer bloodscreen.ui.Ui.release(key)
+    for i in 0..bloodscreen.ui.Ui.count(screens) {
+        let screen = bloodscreen.ui.Ui.at(screens, i)
+        if bloodscreen.ui.Ui.entry(bloodscreen.ui.Ui.device(screen), key) is .Some(id) {
+            if bloodscreen.ui.Ui.unboxed(id) == d.id.to_u64() { return bloodscreen.ui.words(bloodscreen.ui.Ui.screen_name(screen)) }
+        }
+    }
+    "External display"
+}
+
+/// A display with the levels known so far.
+priv fn recall(panel: bloodscreen.ui.Obj, d: bloodscreen.display.Display) -> Shown needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let levels: Vec<Reading> = []
+    let own = bloodscreen.backlight.read(d.id)
+    let controls: [bloodscreen.ddc.Control; 3] = [.Brightness, .Contrast, .Volume]
+    for c in controls {
+        let level = if c == .Brightness && own is .Some(_) { own } else { bloodscreen.levels.known(panel, d.id, c) }
+        if level is .Some(percent) { levels.push(Reading { control: c, percent }) }
+    }
+    Shown { id: d.id, key: "${d.vendor}-${d.model}-${d.serial}", builtin: d.builtin, name: name_of(d), bounds: bloodscreen.native.Cg.bounds(d.id), levels }
+}
+
+/// A made-up display. Its levels carry over from the panel `before` it was rebuilt.
+priv fn pretend(s: bloodscreen.demo.Sample, before: Option<bloodscreen.ui.Obj>) -> Shown needs { bloodscreen.ui.Ui } {
+    let controls: [bloodscreen.ddc.Control; 3] = [.Brightness, .Contrast, .Volume]
+    let levels: Vec<Reading> = []
+    for i in 0..s.levels.len() {
+        let percent = s.levels[i]
+        if before is .Some(view) {
+            let code = bloodscreen.ddc.code(controls[i]).to_i32()
+            if bloodscreen.ui.Ui.view_with_tag(view, bloodscreen.menubar.pack_tag(s.id, code)) is .Some(slider) {
+                percent = (bloodscreen.ui.Ui.double_value(slider) + 0.5).to_u64()
+            } else if i == 0 {
+                if bloodscreen.ui.Ui.view_with_tag(view, bloodscreen.menubar.pack_tag(s.id, bloodscreen.menubar.SCREEN_TAG)) is .Some(screen) {
+                    percent = bloodscreen.ui.number(screen, c"level")
+                }
+            }
+        }
+        levels.push(Reading { control: controls[i], percent })
+    }
+    Shown { id: s.id, key: "sample-${s.id}", builtin: s.builtin, name: s.name.clone(), bounds: s.bounds, levels }
+}
+
+/// The displays the user wants in the panel.
+pub fn visible(panel: bloodscreen.ui.Obj, before: Option<bloodscreen.ui.Obj>) -> Vec<Shown> needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    gather(panel, before).filter { s => !bloodscreen.settings.hidden(s.key) }
+}
+
+/// Which displays have the same key as another one.
+priv fn twins(all: Vec<Shown>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..all.len() {
+        for j in 0..all.len() {
+            if i != j && all[i].key == all[j].key {
+                out.push(i)
+                break
+            }
+        }
+    }
+    out
+}
+
+/// All displays: the connected ones, or the made-up ones of a demo.
+pub fn gather(panel: bloodscreen.ui.Obj, before: Option<bloodscreen.ui.Obj>) -> Vec<Shown> needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let out: Vec<Shown> = []
+    let samples = bloodscreen.ui.number(panel, c"demo")
+    if samples > 0 {
+        for s in bloodscreen.demo.displays(samples) { out.push(pretend(s, before)) }
+    } else {
+        for d in bloodscreen.display.online() { out.push(recall(panel, d)) }
+        // Monitors of one model without serial numbers share a key; their outputs tell them apart.
+        for i in twins(out) { out[i].key = "${out[i].key}-${bloodscreen.output.of(out[i].id)}" }
+    }
+    out
+}
+
+/// What can be set on a display, in words.
+pub fn summary(s: Shown) -> str {
+    let n = s.levels.len()
+    if n == 0 { return "Can't be controlled over this connection" }
+    let out = bloodscreen.menubar.control_name(s.levels[0].control)
+    for i in 1..n {
+        out.push(if i + 1 == n { " and " } else { ", " })
+        out.push(std.text.ascii_lower_str(bloodscreen.menubar.control_name(s.levels[i].control)))
+    }
+    out
+}
+
+pub fn brightness_of(s: Shown) -> u64 {
+    for r in s.levels { if r.control == .Brightness { return r.percent } }
+    bloodscreen.menubar.NO_LEVEL
+}

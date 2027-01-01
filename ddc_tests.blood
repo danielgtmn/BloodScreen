@@ -1,0 +1,39 @@
+namespace bloodscreen.ddc
+
+// Recorded from a Samsung S34C65xU: brightness 47 of 50.
+fn samsung() -> Vec<u8> { [110, 136, 2, 0, 16, 0, 0, 50, 0, 47, 185] }
+
+test "read request carries a valid checksum" {
+    assert read_request(.Brightness) == [130, 1, 16, 172]
+}
+
+test "write request splits the value into two bytes" {
+    let w = write_request(.Volume, 258)
+    assert w[2] == 98 && w[3] == 1 && w[4] == 2
+    assert w.len() == 6
+}
+
+test "a recorded reply is read" {
+    let l = parse_reply(.Brightness, samsung())?
+    assert l == Level { current: 47, max: 50 }
+    assert to_percent(l) == 94
+}
+
+test "an older answer to another question is refused" {
+    let r = try parse_reply(.Volume, samsung())
+    assert r == .Err(ReplyError.Stale)
+}
+
+test "the damaged reply recorded after a single send is refused" {
+    let r = try parse_reply(.Contrast, [110, 128, 190, 0, 16, 0, 0, 50, 0, 47, 185])
+    assert r == .Err(ReplyError.Damaged)
+}
+
+test "percent never exceeds the monitor's maximum" (seed: u64, percent: u64, max: u16) {
+    assert from_percent(percent, max) <= max
+}
+
+test "full and zero are exact" (seed: u64, max: u16) {
+    assert from_percent(100, max) == max
+    assert from_percent(0, max) == 0
+}

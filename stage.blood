@@ -1,0 +1,66 @@
+/// Lays the displays out the way they stand on the desk, scaled to fit the panel. Pure.
+namespace bloodscreen.stage
+
+@derive(Copy, Eq, Show)
+@repr(C)
+pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+pub const GAP: f64 = 6.0
+
+pub struct Layout { pub height: f64, pub screens: Vec<Rect> }
+
+priv fn overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// Mirrored displays share one place; side by side each of them stays reachable.
+priv fn spread(bounds: Vec<Rect>) -> Vec<Rect> {
+    let clash = false
+    for i in 0..bounds.len() {
+        for j in 0..i { if overlap(bounds[i], bounds[j]) { clash = true } }
+    }
+    let out: Vec<Rect> = []
+    let x: f64 = 0.0
+    for b in bounds {
+        if clash { out.push(Rect { x, y: 0.0, w: b.w, h: b.h }) } else { out.push(b) }
+        x += b.w
+    }
+    out
+}
+
+/// `bounds` count down from the top as macOS reports them; the result counts up from the bottom,
+/// as its views do, and is centred in `width`.
+pub fn arrange(bounds: Vec<Rect>, width: f64, max_height: f64) -> Layout {
+    let placed = spread(bounds)
+    if placed.is_empty() { return Layout { height: 0.0, screens: [] } }
+    let left = placed[0].x
+    let top = placed[0].y
+    let right = left
+    let bottom = top
+    for b in placed {
+        left = std.num.min(left, b.x)
+        top = std.num.min(top, b.y)
+        right = std.num.max(right, b.x + b.w)
+        bottom = std.num.max(bottom, b.y + b.h)
+    }
+    if right <= left || bottom <= top { return Layout { height: 0.0, screens: [] } }
+    let scale = std.num.min(width / (right - left), max_height / (bottom - top))
+    let margin = (width - (right - left) * scale) / 2.0
+    let screens: Vec<Rect> = []
+    for b in placed {
+        screens.push(Rect {
+            x: margin + (b.x - left) * scale + GAP / 2.0
+            y: (bottom - b.y - b.h) * scale + GAP / 2.0
+            w: std.num.max(b.w * scale - GAP, 1.0)
+            h: std.num.max(b.h * scale - GAP, 1.0)
+        })
+    }
+    Layout { height: (bottom - top) * scale, screens }
+}
+
+/// The level after dragging `moved` points up inside a screen `height` points tall.
+pub fn dragged(start: u64, moved: f64, height: f64) -> u64 {
+    if height <= 0.0 { return start }
+    let next = start.to_f64() + moved / height * 100.0
+    if next <= 0.0 { 0 } else if next >= 100.0 { 100 } else { (next + 0.5).to_u64() }
+}

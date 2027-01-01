@@ -1,0 +1,165 @@
+namespace bloodscreen
+
+priv const USAGE: str = """
+bloodscreen                  (menu bar)
+bloodscreen demo COUNT [dark] (menu bar with 1 to 5 made-up displays)
+bloodscreen welcome          (menu bar, with the first launch again)
+bloodscreen list
+bloodscreen modes DISPLAY
+bloodscreen mode DISPLAY MODE
+bloodscreen get DISPLAY brightness|contrast|volume
+bloodscreen set DISPLAY brightness|contrast|volume PERCENT
+"""
+
+@derive(Copy, Eq, Show)
+pub enum Command {
+    MenuBar(bloodscreen.menubar.Launch)
+    List
+    Modes(u32)
+    Switch { display: u32, mode: i32 }
+    Get { display: u32, control: ddc.Control }
+    Set { display: u32, control: ddc.Control, percent: u64 }
+}
+
+@derive(Copy, Eq, Show)
+pub struct BadUsage {}
+
+priv fn number(s: str, max: u64) -> u64 fails { BadUsage } {
+    let n = std.num.parse_u64(s) catch { _ => fail BadUsage {} }
+    if n > max { fail BadUsage {} }
+    n
+}
+
+priv fn control(s: str) -> ddc.Control fails { BadUsage } {
+    match s {
+        "brightness" => .Brightness
+        "contrast" => .Contrast
+        "volume" => .Volume
+        _ => fail BadUsage {}
+    }
+}
+
+pub fn parse(args: Vec<str>) -> Command fails { BadUsage } {
+    let n = args.len()
+    if n == 0 { return .MenuBar(bloodscreen.menubar.Launch {}) }
+    if n == 1 && args[0] == "list" { return .List }
+    if n == 1 && args[0] == "welcome" { return .MenuBar(bloodscreen.menubar.Launch { welcome: true }) }
+    if n < 2 { fail BadUsage {} }
+    if args[0] == "demo" && (n == 2 || (n == 3 && args[2] == "dark")) {
+        let samples = number(args[1], bloodscreen.demo.MOST)?
+        if samples == 0 { fail BadUsage {} }
+        return .MenuBar(bloodscreen.menubar.Launch { samples, dark: n == 3 })
+    }
+    let id = number(args[1], 4294967295)?.to_u32()
+    match args[0] {
+        "modes" if n == 2 => .Modes(id)
+        "mode" if n == 3 => .Switch { display: id, mode: number(args[2], 2147483647)?.to_i32() }
+        "get" if n == 3 => .Get { display: id, control: control(args[2])? }
+        "set" if n == 4 => .Set { display: id, control: control(args[2])?, percent: number(args[3], 100)? }
+        _ => fail BadUsage {}
+    }
+}
+
+priv fn mode_line(m: display.Mode) -> str {
+    let sharp = if m.sharp() { "  sharp" } else { "" }
+    let hidden = if m.listed { "" } else { "  hidden by macOS" }
+    "${m.id}\t${m.width} x ${m.height} @ ${m.hertz} Hz$sharp$hidden\n"
+}
+
+priv fn find(id: u32) -> Option<display.Display> needs { native.Cg } {
+    for d in display.online() { if d.id == id { return .Some(d) } }
+    .None
+}
+
+priv fn problem(e: monitor.MonitorError) -> str {
+    match e {
+        .NotFound => "no control connection to this display"
+        .NoAnswer => "the monitor did not answer"
+        .Unsupported => "this display does not offer that setting"
+    }
+}
+
+priv fn run(c: Command) -> u8 needs { std.sys.Stdio, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } fails { std.sys.IoError } {
+    match c {
+        .MenuBar(_) => 0
+        .List => {
+            for d in display.online() {
+                let kind = if d.builtin { "built-in" } else { "external" }
+                std.sys.Stdio.write_out("display ${d.id}  $kind\n")?
+                if display.current(d.id) is .Some(m) { std.sys.Stdio.write_out("  ${mode_line(m)}")? }
+            }
+            0
+        }
+        .Modes(id) => {
+            for m in display.modes(id) { std.sys.Stdio.write_out(mode_line(m))? }
+            0
+        }
+        .Switch { display: id, mode } => {
+            match try display.switch_to(id, mode, .UntilLogout) {
+                .Ok(_) => 0
+                .Err(e) => {
+                    std.sys.Stdio.eprintln("could not switch: ${std.text.show(e)}")
+                    1
+                }
+            }
+        }
+        .Get { display: id, control } => level(id, control, .None)?
+        .Set { display: id, control, percent } => level(id, control, .Some(percent))?
+    }
+}
+
+priv fn level(id: u32, c: ddc.Control, percent: Option<u64>) -> u8 needs { std.sys.Stdio, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } fails { std.sys.IoError } {
+    let .Some(d) = find(id) else {
+        std.sys.Stdio.eprintln("no display $id")
+        return 1
+    }
+    if c == .Brightness && bloodscreen.backlight.read(id) is .Some(_) {
+        if percent is .Some(p) {
+            if !bloodscreen.backlight.write(id, p) {
+                std.sys.Stdio.eprintln("the brightness couldn't be changed")
+                return 1
+            }
+        }
+        std.sys.Stdio.write_out("${bloodscreen.backlight.read(id) ?? 0}%\n")?
+        return 0
+    }
+    let result = try exchange(d, c, percent)
+    match result {
+        .Ok(l) => {
+            std.sys.Stdio.write_out("${ddc.to_percent(l)}% (${l.current} of ${l.max})\n")?
+            0
+        }
+        .Err(e) => {
+            std.sys.Stdio.eprintln(problem(e))
+            1
+        }
+    }
+}
+
+priv fn exchange(d: display.Display, c: ddc.Control, percent: Option<u64>) -> ddc.Level needs { native.Cf, native.Io, bloodscreen.backlight.Loader, output.Calls } fails { monitor.MonitorError } {
+    let link = monitor.open(d, output.of(d.id))?
+    defer monitor.close(move link)
+    match percent {
+        .Some(p) => monitor.write(link, c, p)?
+        .None => monitor.read(link, c)?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.Unsafe, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } {
+        try {
+            let command = parse(std.os.args())?
+            if command is .MenuBar(how) {
+                provide { bloodscreen.ui.Ui, bloodscreen.menubar.Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.pour.Clock, bloodscreen.levels.Queue } { bloodscreen.menubar.start(how) }
+                return 0
+            }
+            run(command)?
+        } catch {
+            BadUsage {} => {
+                std.sys.Stdio.eprintln(USAGE)
+                2
+            }
+            std.sys.IoError { .. } => 1
+        }
+    }
+}

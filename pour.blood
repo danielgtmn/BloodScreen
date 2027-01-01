@@ -1,0 +1,253 @@
+/// The first launch: red liquid rises over every screen, then gathers into one drop that lands on
+/// the icon in the welcome window. Each wave is drawn once and only moved, so the graphics chip
+/// does the work while it rises.
+namespace bloodscreen.pour
+
+pub const RISE_MS: u64 = 2600
+pub const HOLD_MS: u64 = 250
+pub const GATHER_MS: u64 = 1050
+pub const SETTLE_MS: u64 = 260
+
+priv const WAVE: f64 = 620.0
+priv const CREST: f64 = 26.0
+
+pub extern service Callbacks {
+    @c_symbol("bloodscreen_wave_draw") fn draw() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> ()>
+    @c_symbol("bloodscreen_drop_draw") fn drop() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> ()>
+    @c_symbol("bloodscreen_pour_tick") fn tick() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+}
+
+pub extern service Clock { fn now(clock: u32) -> u64 = "clock_gettime_nsec_np" }
+
+priv fn now_ms() -> u64 needs { Clock } { Clock.now(8) / 1000000 }
+
+/// How full the screens are after `ms`, from 0 to 1, starting and ending gently.
+pub fn level_at(ms: u64) -> f64 {
+    if ms >= RISE_MS { return 1.0 }
+    let t = ms.to_f64() / RISE_MS.to_f64()
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How far the liquid has gathered into its drop, from 0 to 1.
+pub fn gathered_at(ms: u64) -> f64 {
+    let start = RISE_MS + HOLD_MS
+    if ms <= start { return 0.0 }
+    if ms >= start + GATHER_MS { return 1.0 }
+    let t = (ms - start).to_f64() / GATHER_MS.to_f64()
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The drop's height on its way from `first` to `last`. Shrinking by a steady factor looks even,
+/// while steady steps would seem to rush at the end. It swells once as it lands.
+pub fn drop_height(ms: u64, first: f64, last: f64) -> f64 {
+    let size = first * std.f64.pow(last / first, gathered_at(ms))
+    let landed = RISE_MS + HOLD_MS + GATHER_MS
+    if ms <= landed { return size }
+    let s = std.num.min((ms - landed).to_f64() / SETTLE_MS.to_f64(), 1.0)
+    size * (1.0 + 1.6 * s * (1.0 - s))
+}
+
+pub fn over(ms: u64) -> bool { ms >= RISE_MS + HOLD_MS + GATHER_MS + SETTLE_MS }
+
+/// Where a wave stands: it drifts by less than one wavelength and then repeats unseen.
+pub fn drift(ms: u64, period_ms: u64, back: bool) -> f64 {
+    let part = (ms % period_ms).to_f64() / period_ms.to_f64() * WAVE
+    if back { part - WAVE } else { -part }
+}
+
+pub fn define_class() needs { bloodscreen.ui.Ui, Callbacks } {
+    let wave = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSView"), c"BloodScreenWave", 0)
+    bloodscreen.ui.add_number_field(wave, c"back")
+    let _ = bloodscreen.ui.Ui.on_call(wave, bloodscreen.ui.Ui.sel(c"drawRect:"), Callbacks.draw(), c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}")
+    bloodscreen.ui.Ui.register_class(wave)
+    let drop = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSView"), c"BloodScreenDrop", 0)
+    for name in [c"ms", c"x", c"y"] { bloodscreen.ui.add_number_field(drop, name) }
+    let _ = bloodscreen.ui.Ui.on_call(drop, bloodscreen.ui.Ui.sel(c"drawRect:"), Callbacks.drop(), c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}")
+    bloodscreen.ui.Ui.register_class(drop)
+}
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    for name in [c"pour", c"pour_start", c"pour_done", c"drop"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenPour:"), Callbacks.tick(), c"v@:@")
+}
+
+@c_fn("bloodscreen_wave_draw")
+pub fn wave_draw(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) {
+    provide { bloodscreen.ui.Ui } {
+        let b = bloodscreen.ui.Ui.bounds(this)
+        let colors = bloodscreen.ui.Ui.class(c"NSColor")
+        let path = bloodscreen.ui.Ui.path(bloodscreen.ui.Ui.class(c"NSBezierPath"))
+        let y = b.h - CREST
+        let third = WAVE / 3.0
+        let x: f64 = 0.0
+        bloodscreen.ui.Ui.move_to(path, bloodscreen.ui.Point { x: 0.0, y: 0.0 })
+        bloodscreen.ui.Ui.line_to(path, bloodscreen.ui.Point { x: 0.0, y })
+        while x < b.w {
+            bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x: x + WAVE, y }, bloodscreen.ui.Point { x: x + third, y: y + CREST * 2.0 }, bloodscreen.ui.Point { x: x + third * 2.0, y: y - CREST * 2.0 })
+            x += WAVE
+        }
+        bloodscreen.ui.Ui.line_to(path, bloodscreen.ui.Point { x, y: 0.0 })
+        bloodscreen.ui.Ui.close_path(path)
+        if bloodscreen.ui.number(this, c"back") == 1 {
+            bloodscreen.ui.Ui.use_color(bloodscreen.ui.Ui.rgb(colors, 0.400, 0.027, 0.094, 0.92))
+            bloodscreen.ui.Ui.fill(path)
+        } else {
+            let gradient = bloodscreen.ui.Ui.init_gradient(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSGradient")), bloodscreen.ui.Ui.rgb(colors, 0.557, 0.043, 0.133, 1.0), bloodscreen.ui.Ui.rgb(colors, 0.851, 0.149, 0.247, 1.0))
+            bloodscreen.ui.Ui.draw_gradient(gradient, path, 90.0)
+            bloodscreen.ui.Ui.release(gradient)
+        }
+    }
+}
+
+/// The drop from the app icon, as shares of its height around the middle of its round part.
+priv fn drop_path(x: f64, y: f64, h: f64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let path = bloodscreen.ui.Ui.path(bloodscreen.ui.Ui.class(c"NSBezierPath"))
+    let r = h * 0.341
+    let k = r * 0.5523
+    bloodscreen.ui.Ui.move_to(path, bloodscreen.ui.Point { x, y: y + h * 0.659 })
+    bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x: x + r, y }, bloodscreen.ui.Point { x: x + h * 0.137, y: y + h * 0.444 }, bloodscreen.ui.Point { x: x + r, y: y + h * 0.237 })
+    bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x, y: y - r }, bloodscreen.ui.Point { x: x + r, y: y - k }, bloodscreen.ui.Point { x: x + k, y: y - r })
+    bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x: x - r, y }, bloodscreen.ui.Point { x: x - k, y: y - r }, bloodscreen.ui.Point { x: x - r, y: y - k })
+    bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x, y: y + h * 0.659 }, bloodscreen.ui.Point { x: x - r, y: y + h * 0.237 }, bloodscreen.ui.Point { x: x - h * 0.137, y: y + h * 0.444 })
+    bloodscreen.ui.Ui.close_path(path)
+    path
+}
+
+priv fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+
+@c_fn("bloodscreen_drop_draw")
+pub fn drop_draw(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) {
+    provide { bloodscreen.ui.Ui } {
+        let b = bloodscreen.ui.Ui.bounds(this)
+        let ms = bloodscreen.ui.number(this, c"ms")
+        let t = gathered_at(ms)
+        let last = bloodscreen.settings.ICON.h * 0.264
+        // Big enough at first that its round part covers the whole screen.
+        let first = (b.w + b.h) * 1.5
+        let h = drop_height(ms, first, last)
+        let x = mix(b.w / 2.0, bloodscreen.ui.number(this, c"x").to_f64(), t)
+        let y = mix(b.h / 2.0, bloodscreen.ui.number(this, c"y").to_f64(), t)
+        let colors = bloodscreen.ui.Ui.class(c"NSColor")
+        let states = bloodscreen.ui.Ui.class(c"NSGraphicsContext")
+        bloodscreen.ui.Ui.save_state(states)
+        bloodscreen.ui.Ui.clip(drop_path(x, y, h))
+        // From the full screen's colours to the icon's, so neither end jumps.
+        let gradient = bloodscreen.ui.Ui.init_gradient(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSGradient")), bloodscreen.ui.Ui.rgb(colors, mix(0.557, 0.722, t), mix(0.043, 0.059, t), mix(0.133, 0.165, t), 1.0), bloodscreen.ui.Ui.rgb(colors, mix(0.851, 1.0, t), mix(0.149, 0.353, t), mix(0.247, 0.373, t), 1.0))
+        bloodscreen.ui.Ui.draw_gradient_line(gradient, bloodscreen.ui.Point { x, y: mix(0.0, y - h * 0.341, t) }, bloodscreen.ui.Point { x, y: mix(b.h, y + h * 0.659, t) }, 3)
+        bloodscreen.ui.Ui.release(gradient)
+        bloodscreen.ui.Ui.restore_state(states)
+    }
+}
+
+priv fn add_wave(view: bloodscreen.ui.Obj, screen: bloodscreen.stage.Rect, back: bool) needs { bloodscreen.ui.Ui } {
+    let extra = if back { CREST * 2.0 } else { 0.0 }
+    let h = screen.h + CREST * 2.0 + extra
+    let wave = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"BloodScreenWave")), bloodscreen.stage.Rect { x: -WAVE, y: -h, w: screen.w + WAVE * 2.0, h })
+    bloodscreen.ui.set_number(wave, c"back", if back { 1 } else { 0 })
+    bloodscreen.ui.Ui.add_subview(view, wave)
+    bloodscreen.ui.Ui.release(wave)
+}
+
+/// Starts the liquid, or goes straight to the welcome window where motion is unwanted.
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if bloodscreen.ui.Ui.reduce_motion(bloodscreen.ui.Ui.workspace(bloodscreen.ui.Ui.class(c"NSWorkspace"))) {
+        bloodscreen.settings.open(panel, true)
+        return
+    }
+    let windows = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableArray"))
+    let screens = bloodscreen.ui.Ui.screens(bloodscreen.ui.Ui.class(c"NSScreen"))
+    for i in 0..bloodscreen.ui.Ui.count(screens) {
+        let f = bloodscreen.ui.Ui.frame(bloodscreen.ui.Ui.at(screens, i))
+        let w = bloodscreen.ui.Ui.init_window(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSWindow")), f, 0, 2, false)
+        bloodscreen.ui.Ui.set_released_when_closed(w, false)
+        bloodscreen.ui.Ui.set_opaque(w, false)
+        bloodscreen.ui.Ui.set_background(w, bloodscreen.ui.Ui.clear_color(bloodscreen.ui.Ui.class(c"NSColor")))
+        bloodscreen.ui.Ui.set_shadow(w, false)
+        bloodscreen.ui.Ui.ignore_mouse(w, true)
+        // Above the menu bar and on every space.
+        bloodscreen.ui.Ui.set_level(w, 1000)
+        bloodscreen.ui.Ui.set_spaces(w, 257)
+        let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: f.w, h: f.h })
+        bloodscreen.ui.Ui.set_layered(view, true)
+        add_wave(view, f, true)
+        add_wave(view, f, false)
+        bloodscreen.ui.Ui.set_window_view(w, view)
+        bloodscreen.ui.Ui.release(view)
+        bloodscreen.ui.Ui.show_window(w)
+        bloodscreen.ui.Ui.append(windows, w)
+        bloodscreen.ui.Ui.release(w)
+    }
+    bloodscreen.ui.set_object(panel, c"pour", windows)
+    bloodscreen.ui.set_number(panel, c"pour_start", now_ms())
+    let _ = bloodscreen.ui.Ui.timer(bloodscreen.ui.Ui.class(c"NSTimer"), 1.0 / 60.0, panel, bloodscreen.ui.Ui.sel(c"bloodscreenPour:"), 0, true)
+}
+
+/// Swaps the full liquid on the welcome window's screen for a drop aimed at the window's icon.
+priv fn aim(panel: bloodscreen.ui.Obj, windows: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    let .Some(window) = bloodscreen.ui.object(panel, c"window") else { return }
+    bloodscreen.ui.Ui.set_alpha(window, 0.0)
+    let place = bloodscreen.ui.Ui.frame(window)
+    let inside = bloodscreen.ui.Ui.bounds(bloodscreen.ui.Ui.window_view(window))
+    let icon = bloodscreen.settings.ICON
+    // The middle of the drop's round part within the icon picture.
+    let x = place.x + icon.x + icon.w * 0.5
+    let y = place.y + inside.h - icon.y + icon.h * 0.502
+    for i in 0..bloodscreen.ui.Ui.count(windows) {
+        let w = bloodscreen.ui.Ui.at(windows, i)
+        let f = bloodscreen.ui.Ui.frame(w)
+        if x < f.x || x >= f.x + f.w || y < f.y || y >= f.y + f.h { continue }
+        let drop = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"BloodScreenDrop")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: f.w, h: f.h })
+        bloodscreen.ui.set_number(drop, c"x", (x - f.x).to_u64())
+        bloodscreen.ui.set_number(drop, c"y", (y - f.y).to_u64())
+        bloodscreen.ui.set_object(panel, c"drop", drop)
+        bloodscreen.ui.Ui.set_window_view(w, drop)
+        bloodscreen.ui.Ui.release(drop)
+        return
+    }
+}
+
+@c_fn("bloodscreen_pour_tick")
+pub fn pour_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, timer: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let .Some(windows) = bloodscreen.ui.object(this, c"pour") else {
+            bloodscreen.ui.Ui.stop_timer(timer)
+            return
+        }
+        let ms = now_ms() - bloodscreen.ui.number(this, c"pour_start")
+        if ms >= RISE_MS && bloodscreen.ui.number(this, c"pour_done") == 0 {
+            bloodscreen.ui.set_number(this, c"pour_done", 1)
+            bloodscreen.settings.open(this, true)
+            aim(this, windows)
+            // Reading the monitors took a moment; the drop gathers from here, not from back then.
+            bloodscreen.ui.set_number(this, c"pour_start", now_ms() - RISE_MS)
+            ms = RISE_MS
+        }
+        let t = gathered_at(ms)
+        if bloodscreen.ui.number(this, c"pour_done") == 1 {
+            if bloodscreen.ui.object(this, c"window") is .Some(window) { bloodscreen.ui.Ui.set_alpha(window, std.num.clamp((t - 0.55) / 0.35, 0.0, 1.0)) }
+        }
+        if over(ms) {
+            bloodscreen.ui.Ui.stop_timer(timer)
+            for i in 0..bloodscreen.ui.Ui.count(windows) { bloodscreen.ui.Ui.close_window(bloodscreen.ui.Ui.at(windows, i)) }
+            bloodscreen.ui.set_number(this, c"pour", 0)
+            bloodscreen.ui.set_number(this, c"drop", 0)
+            bloodscreen.ui.Ui.release(windows)
+            return
+        }
+        if bloodscreen.ui.object(this, c"drop") is .Some(drop) {
+            bloodscreen.ui.set_number(drop, c"ms", ms)
+            bloodscreen.ui.Ui.set_needs_display(drop, true)
+        }
+        // Screens without the window drain while the drop gathers.
+        let level = level_at(ms) * (1.0 - t)
+        for i in 0..bloodscreen.ui.Ui.count(windows) {
+            let waves = bloodscreen.ui.Ui.subviews(bloodscreen.ui.Ui.window_view(bloodscreen.ui.Ui.at(windows, i)))
+            for k in 0..bloodscreen.ui.Ui.count(waves) {
+                let wave = bloodscreen.ui.Ui.at(waves, k)
+                let back = bloodscreen.ui.number(wave, c"back") == 1
+                let h = bloodscreen.ui.Ui.bounds(wave).h
+                bloodscreen.ui.Ui.move_view(wave, bloodscreen.ui.Point { x: drift(ms, if back { 2300 } else { 1700 }, back), y: level * h - h })
+            }
+        }
+    }
+}

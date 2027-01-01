@@ -1,0 +1,17 @@
+namespace bloodscreen.monitor
+
+fn samsung() -> bloodscreen.display.Display {
+    bloodscreen.display.Display { id: 3, builtin: false, vendor: 19501, model: 29696, serial: 16909060 }
+}
+
+// The first 16 bytes of the S34C65xU's EDID.
+fn edid() -> Vec<u8> { [0, 255, 255, 255, 255, 255, 255, 0, 76, 45, 0, 116, 4, 3, 2, 1] }
+
+test "an EDID finds its display" { assert edid_matches(edid(), samsung()) }
+
+test "the same model with another serial is a different monitor" {
+    let other = bloodscreen.display.Display { serial: 1, ..samsung() }
+    assert !edid_matches(edid(), other)
+}
+
+test "a cut-off EDID matches nothing" { assert !edid_matches([0, 255], samsung()) }

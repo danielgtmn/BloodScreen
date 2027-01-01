@@ -1,0 +1,6 @@
+namespace bloodscreen.menubar
+
+test "a tag gives back its display and value" (seed: u64, display: u32, value: u16) {
+    let t = pack_tag(display, value.to_i32())
+    assert tag_display(t) == display && tag_value(t) == value.to_i32()
+}

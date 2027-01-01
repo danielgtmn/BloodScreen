@@ -1,0 +1,29 @@
+namespace bloodscreen.pour
+
+test "the liquid only rises, from empty to full" (seed: u64, a: u16, b: u16) {
+    let first = std.num.min(a, b).to_u64()
+    let later = std.num.max(a, b).to_u64()
+    assert level_at(first) <= level_at(later)
+    assert level_at(0) == 0.0 && level_at(RISE_MS) == 1.0
+}
+
+test "the drop shrinks from the whole screen to the icon's size and rests there" {
+    let start = RISE_MS + HOLD_MS
+    assert drop_height(start, 7000.0, 19.0) == 7000.0
+    let before = 7000.0
+    for step in 1..=10u64 {
+        let h = drop_height(start + GATHER_MS * step / 10, 7000.0, 19.0)
+        assert h < before
+        before = h
+    }
+    assert before > 18.9 && before < 19.1
+    let rest = drop_height(start + GATHER_MS + SETTLE_MS, 7000.0, 19.0)
+    assert rest > 18.9 && rest < 19.1 && over(start + GATHER_MS + SETTLE_MS) && !over(start)
+}
+
+test "a drifting wave never uncovers the left edge" (seed: u64, ms: u32) {
+    for back in [true, false] {
+        let x = drift(ms.to_u64(), 1700, back)
+        assert x <= 0.0 && x >= -620.0
+    }
+}

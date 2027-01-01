@@ -1,0 +1,30 @@
+namespace bloodscreen.stage
+
+fn desk() -> Vec<Rect> {
+    [Rect { x: 0.0, y: 0.0, w: 3440.0, h: 1440.0 }, Rect { x: -1728.0, y: 323.0, w: 1728.0, h: 1117.0 }]
+}
+
+test "screens keep their sides, stand on a shared edge and fit" {
+    let l = arrange(desk(), 308.0, 140.0)
+    assert l.screens.len() == 2
+    let wide = l.screens[0]
+    let laptop = l.screens[1]
+    assert laptop.x + laptop.w < wide.x
+    assert laptop.y == wide.y && laptop.h < wide.h
+    assert wide.x + wide.w <= 308.0 && laptop.x >= 0.0 && l.height <= 140.0
+}
+
+test "mirrored displays are put side by side" {
+    let b = Rect { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 }
+    let l = arrange([b, b], 300.0, 140.0)
+    assert l.screens[0].x + l.screens[0].w < l.screens[1].x
+}
+
+test "no displays need no room" { assert arrange([], 300.0, 140.0).height == 0.0 }
+
+test "dragging follows the pointer and stops at the ends" {
+    assert dragged(50, 20.0, 100.0) == 70
+    assert dragged(50, -80.0, 100.0) == 0
+    assert dragged(50, 80.0, 100.0) == 100
+    assert dragged(50, 80.0, 0.0) == 50
+}

@@ -1,0 +1,17 @@
+namespace bloodscreen.display
+
+fn mode(id: i32, width: u64, pixel_width: u64, hertz: u64, listed: bool) -> Mode {
+    Mode { id, width, height: 1000, pixel_width, pixel_height: 1000, hertz, listed }
+}
+
+test "choices drop repeats, sort largest first and separate hidden modes" {
+    let all: Vec<Mode> = [
+        mode(1, 800, 800, 60, true), mode(2, 800, 800, 60, true), mode(3, 1600, 1600, 60, true)
+        mode(4, 800, 1600, 60, true), mode(5, 400, 800, 60, false),
+    ]
+    let shown = choices(all, true)
+    assert shown.len() == 3
+    assert shown[0].id == 3 && shown[1].id == 4 && shown[2].id == 1
+    let hidden = choices(all, false)
+    assert hidden.len() == 1 && hidden[0].id == 5
+}

@@ -1,0 +1,164 @@
+/// The monitors' levels, kept so the panel can open without asking for them. A monitor takes about
+/// 70 ms per answer, so all talk with it happens one job at a time on a queue of its own; the
+/// results come back to the main thread, which alone touches what is kept here.
+namespace bloodscreen.levels
+
+pub extern service Queue {
+    fn create(label: std.ffi.CStr, kind: u64) -> u64 = "dispatch_queue_create"
+    fn add(queue: u64, job: u64, work: std.ffi.CFn<fn(u64) -> ()>) = "dispatch_async_f"
+    @c_symbol("bloodscreen_monitor_job") fn work() -> std.ffi.CFn<fn(u64) -> ()>
+    @c_symbol("bloodscreen_level_arrived") fn arrived() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+}
+
+/// A job or its result, which cross between threads as one number.
+@derive(Copy, Eq, Show)
+pub struct Note {
+    pub display: u32
+    /// The control's code; 0 in a job means "read all of them".
+    pub code: u8
+    pub value: u16
+    /// Part of a change the user made, rather than of reading what is there.
+    pub change: bool
+}
+
+/// Values above 100 say why there is no level.
+pub const ABSENT: u16 = 1000
+pub const REFUSED: u16 = 1001
+pub const UNREACHABLE: u16 = 1002
+
+pub fn pack(n: Note) -> u64 {
+    let change: u64 = if n.change { 1 } else { 0 }
+    (((n.display.to_u64() << 8) | n.code.to_u64()) << 17) | (n.value.to_u64() << 1) | change
+}
+
+pub fn unpack(raw: u64) -> Note {
+    Note {
+        display: (raw >> 25).to_u32()
+        code: ((raw >> 17) & 255).to_u8()
+        value: ((raw >> 1) & 65535).to_u16()
+        change: raw & 1 == 1
+    }
+}
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Queue } {
+    for name in [c"queue", c"levels", c"sent"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenArrived:"), Queue.arrived(), c"v@:@")
+}
+
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Queue } {
+    bloodscreen.ui.set_number(panel, c"queue", Queue.create(c"org.bloodscreen.monitors", 0))
+    bloodscreen.ui.set_object(panel, c"levels", bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary")))
+    bloodscreen.ui.set_object(panel, c"sent", bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary")))
+}
+
+priv fn kept(panel: bloodscreen.ui.Obj, table: std.ffi.CStr, id: u32, code: u8) -> Option<u64> needs { bloodscreen.ui.Ui } {
+    let .Some(t) = bloodscreen.ui.object(panel, table) else { return .None }
+    let numbers = bloodscreen.ui.Ui.class(c"NSNumber")
+    if bloodscreen.ui.Ui.entry(t, bloodscreen.ui.Ui.boxed(numbers, pack(Note { display: id, code, value: 0, change: false }))) is .Some(value) { .Some(bloodscreen.ui.Ui.unboxed(value)) } else { .None }
+}
+
+priv fn keep(panel: bloodscreen.ui.Obj, table: std.ffi.CStr, id: u32, code: u8, value: Option<u64>) needs { bloodscreen.ui.Ui } {
+    let .Some(t) = bloodscreen.ui.object(panel, table) else { return }
+    let numbers = bloodscreen.ui.Ui.class(c"NSNumber")
+    let key = bloodscreen.ui.Ui.boxed(numbers, pack(Note { display: id, code, value: 0, change: false }))
+    match value {
+        .Some(v) => bloodscreen.ui.Ui.put(t, bloodscreen.ui.Ui.boxed(numbers, v), key)
+        .None => bloodscreen.ui.Ui.drop_entry(t, key)
+    }
+}
+
+/// The last known level, or nothing while it is unknown or the monitor lacks the control.
+pub fn known(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control) -> Option<u64> needs { bloodscreen.ui.Ui } {
+    let .Some(v) = kept(panel, c"levels", id, bloodscreen.ddc.code(c)) else { return .None }
+    if v <= 100 { .Some(v) } else { .None }
+}
+
+priv fn send(panel: bloodscreen.ui.Obj, n: Note) needs { bloodscreen.ui.Ui, Queue } {
+    let queue = bloodscreen.ui.number(panel, c"queue")
+    if queue != 0 { Queue.add(queue, pack(n), Queue.work()) }
+}
+
+/// Asks every monitor for its levels. Returns at once.
+pub fn refresh(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Queue, bloodscreen.native.Cg } {
+    for d in bloodscreen.display.online() {
+        if !d.builtin { send(panel, Note { display: d.id, code: 0, value: 0, change: false }) }
+    }
+}
+
+/// Sets a level. While the monitor is busy with an earlier value only the newest one is kept, so
+/// holding an arrow key does not pile up work.
+pub fn change(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, Queue } {
+    let code = bloodscreen.ddc.code(c)
+    keep(panel, c"levels", id, code, .Some(percent))
+    if kept(panel, c"sent", id, code) is .Some(_) { return }
+    keep(panel, c"sent", id, code, .Some(percent))
+    send(panel, Note { display: id, code, value: percent.to_u16(), change: true })
+}
+
+priv fn report(n: Note) needs { bloodscreen.ui.Ui } {
+    // The panel is the app's delegate; it lives as long as the app.
+    if bloodscreen.ui.Ui.delegate(bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))) is .Some(panel) {
+        bloodscreen.ui.Ui.on_main(panel, bloodscreen.ui.Ui.sel(c"bloodscreenArrived:"), bloodscreen.ui.Ui.boxed(bloodscreen.ui.Ui.class(c"NSNumber"), pack(n)), false)
+    }
+}
+
+/// Runs on the monitors' queue.
+@c_fn("bloodscreen_monitor_job")
+pub fn monitor_job(raw: u64) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.native.Io, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.output.Calls } {
+        let job = unpack(raw)
+        for d in bloodscreen.display.online() {
+            if d.id != job.display { continue }
+            match try bloodscreen.monitor.open(d, bloodscreen.output.of(d.id)) {
+                .Ok(link) => {
+                    let controls: [bloodscreen.ddc.Control; 3] = [.Brightness, .Contrast, .Volume]
+                    for c in controls {
+                        let code = bloodscreen.ddc.code(c)
+                        if job.change && code != job.code { continue }
+                        let result = if job.change { try bloodscreen.monitor.write(link, c, job.value.to_u64()) } else { try bloodscreen.monitor.read(link, c) }
+                        let value = match result {
+                            .Ok(level) => bloodscreen.ddc.to_percent(level).to_u16()
+                            .Err(_) => if job.change { REFUSED } else { ABSENT }
+                        }
+                        report(Note { display: d.id, code, value, change: job.change })
+                    }
+                    bloodscreen.monitor.close(move link)
+                }
+                .Err(_) => if job.change { report(Note { value: UNREACHABLE, ..job }) }
+            }
+            return
+        }
+        if job.change { report(Note { value: UNREACHABLE, ..job }) }
+    }
+}
+
+@c_fn("bloodscreen_level_arrived")
+pub fn level_arrived(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, boxed: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Queue, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let n = unpack(bloodscreen.ui.Ui.unboxed(boxed))
+        let before = kept(this, c"levels", n.display, n.code)
+        let sent = kept(this, c"sent", n.display, n.code)
+        if n.change {
+            keep(this, c"sent", n.display, n.code, .None)
+            if n.value <= 100 && before != sent {
+                // The user moved on meanwhile.
+                keep(this, c"sent", n.display, n.code, before)
+                send(this, Note { value: (before ?? 0).to_u16(), ..n })
+                return
+            }
+            if n.value > 100 {
+                bloodscreen.menubar.inform(if n.value == REFUSED { c"The monitor didn't accept the change." } else { c"The monitor can't be reached." })
+                refresh(this)
+                return
+            }
+        } else if sent is .Some(_) {
+            // Read before a change that is still on its way.
+            return
+        }
+        if before == .Some(n.value.to_u64()) { return }
+        // One missed answer doesn't take away a control that was there.
+        if n.value > 100 && before is .Some(_) { return }
+        keep(this, c"levels", n.display, n.code, .Some(n.value.to_u64()))
+        if n.value <= 100 { bloodscreen.menubar.level_changed(this, n.display, n.code.to_i32(), n.value.to_u64()) }
+    }
+}

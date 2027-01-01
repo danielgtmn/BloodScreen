@@ -1,0 +1,103 @@
+/// Talks DDC/CI to an external monitor.
+namespace bloodscreen.monitor
+
+@derive(Copy, Eq, Show)
+pub enum MonitorError { NotFound, NoAnswer, Unsupported }
+
+/// The Samsung S34C65xU ignores a request sent once and answers every one sent twice.
+priv const SENDS: u64 = 2
+priv const ATTEMPTS: u64 = 4
+priv const SEND_GAP_US: u32 = 10000
+priv const REPLY_WAIT_US: u32 = 50000
+
+/// An open connection; close it with `close`.
+pub linear struct Link { priv av: u64 }
+
+pub fn close(move l: Link) needs { bloodscreen.native.Cf } {
+    let Link { av } = move l
+    bloodscreen.native.Cf.release(av)
+}
+
+/// Whether an EDID describes `d`: maker (big-endian), product and serial (little-endian).
+pub fn edid_matches(edid: [u8], d: bloodscreen.display.Display) -> bool {
+    if edid.len() < 16 { return false }
+    let vendor = edid[8].to_u32() * 256 + edid[9].to_u32()
+    let model = edid[11].to_u32() * 256 + edid[10].to_u32()
+    let serial = ((edid[15].to_u32() * 256 + edid[14].to_u32()) * 256 + edid[13].to_u32()) * 256 + edid[12].to_u32()
+    vendor == d.vendor && model == d.model && serial == d.serial
+}
+
+priv fn read_edid(av: u64) -> Vec<u8> needs { bloodscreen.native.Cf, bloodscreen.native.Io } {
+    let data: u64 = 0
+    if bloodscreen.native.Io.av_edid(av, mut data) != 0 || data == 0 { return [] }
+    defer bloodscreen.native.Cf.release(data)
+    let len = bloodscreen.native.Cf.data_len(data)
+    let out: Vec<u8> = Vec.filled(len.to_u64(), 0)
+    bloodscreen.native.Cf.data_copy(data, bloodscreen.native.CfRange { at: 0, len }, mut out)
+    out
+}
+
+/// Opens the control channel of `d`, which hangs on `output`. Without a known output the EDID
+/// decides, but only if a single monitor fits: a guess could change the wrong one.
+pub fn open(d: bloodscreen.display.Display, output: str) -> Link needs { bloodscreen.native.Cf, bloodscreen.native.Io } fails { MonitorError } {
+    if d.builtin { fail .Unsupported }
+    let iter: u32 = 0
+    if bloodscreen.native.Io.services(0, bloodscreen.native.Io.matching(c"DCPAVServiceProxy"), mut iter) != 0 { fail .NotFound }
+    defer { let _ = bloodscreen.native.Io.release(iter) }
+    let found: u64 = 0
+    let fits: u64 = 0
+    loop {
+        let service = bloodscreen.native.Io.next(iter)
+        if service == 0 { break }
+        let path = bloodscreen.native.Io.path(service, c"IOService")
+        let place = bloodscreen.output.words(path)
+        if path != 0 { bloodscreen.native.Cf.release(path) }
+        let av = bloodscreen.native.Io.av_create(0, service)
+        let _ = bloodscreen.native.Io.release(service)
+        if av == 0 { continue }
+        let fit = if output.is_empty() { edid_matches(read_edid(av), d) } else { bloodscreen.output.serves(place, output) }
+        if fit { fits += 1 }
+        if fit && found == 0 { found = av } else { bloodscreen.native.Cf.release(av) }
+    }
+    if found == 0 { fail .NotFound }
+    if fits > 1 {
+        bloodscreen.native.Cf.release(found)
+        fail .NotFound
+    }
+    Link { av: found }
+}
+
+priv fn send(l: Link, packet: [u8]) -> bool needs { bloodscreen.native.Io } {
+    let ok = true
+    for _ in 0..SENDS {
+        let _ = bloodscreen.native.Io.sleep_us(SEND_GAP_US)
+        if bloodscreen.native.Io.av_write(l.av, bloodscreen.ddc.CHIP, bloodscreen.ddc.REGISTER, packet, packet.len().to_u32()) != 0 { ok = false }
+    }
+    ok
+}
+
+pub fn read(l: Link, c: bloodscreen.ddc.Control) -> bloodscreen.ddc.Level needs { bloodscreen.native.Io } fails { MonitorError } {
+    let request = bloodscreen.ddc.read_request(c)
+    for _ in 0..ATTEMPTS {
+        if send(l, request) {
+            let _ = bloodscreen.native.Io.sleep_us(REPLY_WAIT_US)
+            let reply: Vec<u8> = Vec.filled(bloodscreen.ddc.REPLY_LEN, 0)
+            if bloodscreen.native.Io.av_read(l.av, bloodscreen.ddc.CHIP, 0, mut reply, bloodscreen.ddc.REPLY_LEN.to_u32()) == 0 {
+                match try bloodscreen.ddc.parse_reply(c, reply) {
+                    .Ok(level) => return level
+                    .Err(bloodscreen.ddc.ReplyError.Unsupported) => fail .Unsupported
+                    .Err(_) => {}
+                }
+            }
+        }
+    }
+    fail .NoAnswer
+}
+
+/// Sets `c` to `percent` and returns what the monitor reports afterwards.
+pub fn write(l: Link, c: bloodscreen.ddc.Control, percent: u64) -> bloodscreen.ddc.Level needs { bloodscreen.native.Io } fails { MonitorError } {
+    let before = read(l, c)?
+    if !send(l, bloodscreen.ddc.write_request(c, bloodscreen.ddc.from_percent(percent, before.max))) { fail .NoAnswer }
+    let _ = bloodscreen.native.Io.sleep_us(REPLY_WAIT_US)
+    read(l, c)?
+}

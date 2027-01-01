@@ -1,0 +1,135 @@
+/// Connected displays and the resolutions they offer.
+namespace bloodscreen.display
+
+@derive(Copy, Eq, Show)
+pub struct Display { pub id: u32, pub builtin: bool, pub vendor: u32, pub model: u32, pub serial: u32 }
+
+@derive(Copy, Eq, Show)
+pub struct Mode {
+    pub id: i32
+    pub width: u64
+    pub height: u64
+    pub pixel_width: u64
+    pub pixel_height: u64
+    pub hertz: u64
+    /// macOS offers this one in its own settings.
+    pub listed: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum SwitchError { UnknownMode, Refused(i32) }
+
+pub fn Mode.sharp(m: Mode) -> bool { m.pixel_width > m.width }
+
+pub fn online() -> Vec<Display> needs { bloodscreen.native.Cg } {
+    let ids: Vec<u32> = Vec.filled(32, 0)
+    let count: u32 = 0
+    let out: Vec<Display> = []
+    if bloodscreen.native.Cg.online(32, mut ids, mut count) != 0 { return out }
+    for i in 0..count.to_u64() {
+        let id = ids[i]
+        out.push(Display {
+            id
+            builtin: bloodscreen.native.Cg.builtin(id) != 0
+            vendor: bloodscreen.native.Cg.vendor(id)
+            model: bloodscreen.native.Cg.model(id)
+            serial: bloodscreen.native.Cg.serial(id)
+        })
+    }
+    out
+}
+
+priv fn read_mode(m: u64) -> Mode needs { bloodscreen.native.Cg } {
+    Mode {
+        id: bloodscreen.native.Cg.mode_id(m)
+        width: bloodscreen.native.Cg.mode_width(m)
+        height: bloodscreen.native.Cg.mode_height(m)
+        pixel_width: bloodscreen.native.Cg.mode_pixel_width(m)
+        pixel_height: bloodscreen.native.Cg.mode_pixel_height(m)
+        hertz: (bloodscreen.native.Cg.mode_rate(m) + 0.5).to_u64()
+        listed: bloodscreen.native.Cg.mode_usable(m) != 0
+    }
+}
+
+/// Asks CoreGraphics for the modes it normally hides. Its key is a string, so a small property
+/// list builds the dictionary without importing CoreFoundation's callback tables.
+priv const ALL_MODES: str = "<plist version=\"1.0\"><dict><key>kCGDisplayResolution</key><true/></dict></plist>"
+
+/// The display's mode array; the caller releases it. 0 if the display went away.
+priv fn copy_modes(id: u32) -> u64 needs { bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let xml = std.bytes.of_str(ALL_MODES)
+    let data = bloodscreen.native.Cf.data(0, xml, xml.len().to_i64())
+    if data == 0 { return bloodscreen.native.Cg.modes(id, 0) }
+    defer bloodscreen.native.Cf.release(data)
+    let options = bloodscreen.native.Cf.plist(0, data, 0, 0, 0)
+    let list = bloodscreen.native.Cg.modes(id, options)
+    if options != 0 { bloodscreen.native.Cf.release(options) }
+    list
+}
+
+pub fn modes(id: u32) -> Vec<Mode> needs { bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let out: Vec<Mode> = []
+    let list = copy_modes(id)
+    if list == 0 { return out }
+    defer bloodscreen.native.Cf.release(list)
+    for i in 0..bloodscreen.native.Cf.array_len(list) {
+        out.push(read_mode(bloodscreen.native.Cf.array_at(list, i)))
+    }
+    out
+}
+
+pub fn current(id: u32) -> Option<Mode> needs { bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let m = bloodscreen.native.Cg.current_mode(id)
+    if m == 0 { return .None }
+    defer bloodscreen.native.Cf.release(m)
+    .Some(read_mode(m))
+}
+
+/// How long a resolution stays.
+@derive(Copy, Eq, Show)
+pub enum Lasting { UntilLogout, ForGood }
+
+/// Switches a display. Until the user has seen and kept it, a resolution should only last until
+/// logout, so one the monitor cannot show never survives a restart.
+pub fn switch_to(id: u32, mode: i32, lasting: Lasting) needs { bloodscreen.native.Cf, bloodscreen.native.Cg } fails { SwitchError } {
+    let list = copy_modes(id)
+    if list == 0 { fail .UnknownMode }
+    defer bloodscreen.native.Cf.release(list)
+    let found: u64 = 0
+    for i in 0..bloodscreen.native.Cf.array_len(list) {
+        let m = bloodscreen.native.Cf.array_at(list, i)
+        if bloodscreen.native.Cg.mode_id(m) == mode { found = m }
+    }
+    if found == 0 { fail .UnknownMode }
+    let config: u64 = 0
+    let began = bloodscreen.native.Cg.begin(mut config)
+    if began != 0 { fail .Refused(began) }
+    let set = bloodscreen.native.Cg.configure(config, id, found, 0)
+    if set != 0 {
+        let _ = bloodscreen.native.Cg.cancel(config)
+        fail .Refused(set)
+    }
+    let done = bloodscreen.native.Cg.complete(config, if lasting == .ForGood { 2 } else { 1 })
+    if done != 0 { fail .Refused(done) }
+}
+
+/// What a resolution menu shows: one entry per distinct size, rate and sharpness, largest first.
+/// `listed` picks between macOS's own choices and the ones it hides.
+pub fn choices(all: Vec<Mode>, listed: bool) -> Vec<Mode> {
+    let out: Vec<Mode> = []
+    for m in all {
+        if m.listed != listed { continue }
+        let known = false
+        for o in out {
+            if o.width == m.width && o.height == m.height && o.hertz == m.hertz && o.sharp() == m.sharp() { known = true }
+        }
+        if !known { out.push(m) }
+    }
+    out.sort_by(|a, b| -> Ordering { rank(b).cmp(rank(a)) })
+    out
+}
+
+priv fn rank(m: Mode) -> u64 {
+    let sharp: u64 = if m.sharp() { 1 } else { 0 }
+    ((m.width * 100000 + m.height) * 1000 + m.hertz) * 2 + sharp
+}

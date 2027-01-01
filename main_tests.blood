@@ -1,0 +1,24 @@
+namespace bloodscreen
+
+test "set is read" {
+    assert parse(["set", "3", "volume", "40"])? == .Set { display: 3, control: .Volume, percent: 40 }
+}
+
+test "more than 100 percent is refused" {
+    assert (try parse(["set", "3", "volume", "101"])) == .Err(BadUsage {})
+}
+
+test "missing and extra words are refused" {
+    assert (try parse(["get", "3"])) == .Err(BadUsage {})
+    assert (try parse(["list", "3"])) == .Err(BadUsage {})
+}
+
+test "no words open the menu bar" { assert parse([])? == .MenuBar(bloodscreen.menubar.Launch {}) }
+
+test "a demo takes one to five displays" {
+    assert parse(["demo", "4"])? == .MenuBar(bloodscreen.menubar.Launch { samples: 4 })
+    assert parse(["demo", "4", "dark"])? == .MenuBar(bloodscreen.menubar.Launch { samples: 4, dark: true })
+    assert (try parse(["demo", "4", "pink"])) == .Err(BadUsage {})
+    assert (try parse(["demo", "0"])) == .Err(BadUsage {})
+    assert (try parse(["demo", "6"])) == .Err(BadUsage {})
+}

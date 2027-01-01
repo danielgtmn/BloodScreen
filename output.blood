@@ -1,0 +1,43 @@
+/// Which of the Mac's video outputs a display hangs on. It is the one thing that tells two monitors
+/// of the same model without serial numbers apart.
+namespace bloodscreen.output
+
+pub extern service Calls { @indirect fn info(fp: u64, id: u32) -> u64 }
+
+/// The output's name in a display's registry path, such as "dispext0" in
+/// ".../dispext0@A0000000/IOMobileFramebufferShim"; empty if there is none.
+pub fn name_in(path: str) -> str {
+    for part in path.split("/") {
+        if !part.starts_with("disp") { continue }
+        let at = part.find("@") ?? 0
+        if at > 0 { return part[0..at].clone() }
+    }
+    ""
+}
+
+/// Whether the control channel at `path` belongs to `output`.
+pub fn serves(path: str, output: str) -> bool { !output.is_empty() && path.contains("/$output:dcpav-service") }
+
+/// Text of a CoreFoundation string of up to 1023 bytes, else empty.
+pub fn words(s: u64) -> str needs { bloodscreen.native.Cf } {
+    let out: Vec<u8> = Vec.filled(1024, 0)
+    if s == 0 || bloodscreen.native.Cf.copy_text(s, mut out, 1024, bloodscreen.native.UTF8) == 0 { return "" }
+    let n: u64 = 0
+    while n < 1024 && out[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(out[0..n]) ?? ""
+}
+
+/// The output a display hangs on; empty for virtual displays and where macOS doesn't tell.
+pub fn of(id: u32) -> str needs { bloodscreen.native.Cf, bloodscreen.backlight.Loader, Calls } {
+    // Already loaded by CoreGraphics; the name has no public header.
+    let library = bloodscreen.backlight.Loader.open(c"/System/Library/Frameworks/CoreDisplay.framework/CoreDisplay", 1)
+    if library == 0 { return "" }
+    let call = bloodscreen.backlight.Loader.find(library, c"CoreDisplay_DisplayCreateInfoDictionary")
+    if call == 0 { return "" }
+    let info = Calls.info(call, id)
+    if info == 0 { return "" }
+    defer bloodscreen.native.Cf.release(info)
+    let key = bloodscreen.native.Cf.string(0, c"IODisplayLocation", bloodscreen.native.UTF8)
+    defer bloodscreen.native.Cf.release(key)
+    name_in(words(bloodscreen.native.Cf.entry(info, key)))
+}

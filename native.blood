@@ -1,0 +1,60 @@
+/// The macOS calls BloodScreen uses. CoreFoundation objects are plain `u64` words here and never
+/// leave the modules that release them.
+namespace bloodscreen.native
+
+pub const UTF8: u32 = 134217984
+
+pub extern service Cf {
+    fn release(obj: u64) = "CFRelease"
+    fn string(alloc: u64, text: std.ffi.CStr, encoding: u32) -> u64 = "CFStringCreateWithCString"
+    fn equal(a: u64, b: u64) -> u8 = "CFEqual"
+    fn entry(dictionary: u64, key: u64) -> u64 = "CFDictionaryGetValue"
+    fn copy_text(s: u64, @ptr mut out: [u8], size: i64, encoding: u32) -> u8 = "CFStringGetCString"
+    fn array_len(a: u64) -> i64 = "CFArrayGetCount"
+    fn array_at(a: u64, i: i64) -> u64 = "CFArrayGetValueAtIndex"
+    fn data(alloc: u64, @ptr bytes: [u8], len: i64) -> u64 = "CFDataCreate"
+    fn data_len(d: u64) -> i64 = "CFDataGetLength"
+    fn data_copy(d: u64, move range: CfRange, @ptr mut out: [u8]) = "CFDataGetBytes"
+    fn plist(alloc: u64, data: u64, options: u64, format: u64, error: u64) -> u64 = "CFPropertyListCreateWithData"
+    fn ask(timeout: f64, flags: u64, icon: u64, sound: u64, localization: u64, title: u64, message: u64, keep: u64, back: u64, other: u64, mut response: u64) -> i32 = "CFUserNotificationDisplayAlert"
+}
+
+@derive(Copy)
+@repr(C)
+pub struct CfRange { pub at: i64, pub len: i64 }
+
+pub extern service Cg {
+    fn online(max: u32, @ptr mut ids: [u32], mut count: u32) -> i32 = "CGGetOnlineDisplayList"
+    fn builtin(id: u32) -> u32 = "CGDisplayIsBuiltin"
+    fn bounds(id: u32) -> bloodscreen.stage.Rect = "CGDisplayBounds"
+    fn vendor(id: u32) -> u32 = "CGDisplayVendorNumber"
+    fn model(id: u32) -> u32 = "CGDisplayModelNumber"
+    fn serial(id: u32) -> u32 = "CGDisplaySerialNumber"
+    fn modes(id: u32, options: u64) -> u64 = "CGDisplayCopyAllDisplayModes"
+    fn current_mode(id: u32) -> u64 = "CGDisplayCopyDisplayMode"
+    fn mode_width(m: u64) -> u64 = "CGDisplayModeGetWidth"
+    fn mode_height(m: u64) -> u64 = "CGDisplayModeGetHeight"
+    fn mode_pixel_width(m: u64) -> u64 = "CGDisplayModeGetPixelWidth"
+    fn mode_pixel_height(m: u64) -> u64 = "CGDisplayModeGetPixelHeight"
+    fn mode_rate(m: u64) -> f64 = "CGDisplayModeGetRefreshRate"
+    fn mode_id(m: u64) -> i32 = "CGDisplayModeGetIODisplayModeID"
+    fn mode_usable(m: u64) -> u8 = "CGDisplayModeIsUsableForDesktopGUI"
+    fn begin(mut config: u64) -> i32 = "CGBeginDisplayConfiguration"
+    fn configure(config: u64, id: u32, mode: u64, options: u64) -> i32 = "CGConfigureDisplayWithDisplayMode"
+    fn complete(config: u64, scope: u32) -> i32 = "CGCompleteDisplayConfiguration"
+    fn cancel(config: u64) -> i32 = "CGCancelDisplayConfiguration"
+}
+
+pub extern service Io {
+    fn matching(name: std.ffi.CStr) -> u64 = "IOServiceMatching"
+    fn services(port: u32, matching: u64, mut iter: u32) -> i32 = "IOServiceGetMatchingServices"
+    fn next(iter: u32) -> u32 = "IOIteratorNext"
+    fn release(obj: u32) -> i32 = "IOObjectRelease"
+    fn property(entry: u32, key: u64, alloc: u64, options: u32) -> u64 = "IORegistryEntryCreateCFProperty"
+    fn path(entry: u32, plane: std.ffi.CStr) -> u64 = "IORegistryEntryCopyPath"
+    fn av_create(alloc: u64, service: u32) -> u64 = "IOAVServiceCreateWithService"
+    fn av_edid(av: u64, mut data: u64) -> i32 = "IOAVServiceCopyEDID"
+    fn av_read(av: u64, chip: u32, offset: u32, @ptr mut out: [u8], len: u32) -> i32 = "IOAVServiceReadI2C"
+    fn av_write(av: u64, chip: u32, offset: u32, @ptr bytes: [u8], len: u32) -> i32 = "IOAVServiceWriteI2C"
+    fn sleep_us(us: u32) -> i32 = "usleep"
+}

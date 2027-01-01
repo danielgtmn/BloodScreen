@@ -1,0 +1,231 @@
+/// The AppKit calls the panel uses, and small helpers over them.
+namespace bloodscreen.ui
+
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+@derive(Copy)
+@repr(transparent) pub struct Sel { priv raw: u64 }
+@derive(Copy)
+@repr(C)
+pub struct Point { pub x: f64, pub y: f64 }
+
+pub extern service Ui {
+    fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName"
+    fn class(name: std.ffi.CStr) -> Obj = "objc_getClass"
+    fn allocate_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Obj = "objc_allocateClassPair"
+    fn register_class(cls: Obj) = "objc_registerClassPair"
+    fn add_field(cls: Obj, name: std.ffi.CStr, size: u64, align: u8, types: std.ffi.CStr) -> u8 = "class_addIvar"
+    fn on_event(cls: Obj, name: Sel, body: std.ffi.CFn<fn(Obj, Sel, Obj) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn on_call(cls: Obj, name: Sel, body: std.ffi.CFn<fn(Obj, Sel) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn on_ask(cls: Obj, name: Sel, body: std.ffi.CFn<fn(Obj, Sel) -> i64>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn on_question(cls: Obj, name: Sel, body: std.ffi.CFn<fn(Obj, Sel, Obj) -> i64>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn on_bounds(cls: Obj, name: Sel, body: std.ffi.CFn<fn(Obj, Sel) -> bloodscreen.stage.Rect>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    fn set_field(o: Obj, name: std.ffi.CStr, value: u64) -> u64 = "object_setInstanceVariable"
+    fn get_field(o: Obj, name: std.ffi.CStr, mut value: u64) -> u64 = "object_getInstanceVariable"
+    fn string(alloc: u64, text: std.ffi.CStr, encoding: u32) -> Obj = "CFStringCreateWithCString"
+
+    @objc("new") fn new(cls: Obj) -> Obj
+    @objc("alloc") fn alloc(cls: Obj) -> Obj
+    @objc("retain") fn retain(o: Obj) -> Obj
+    @objc("release") fn release(o: Obj)
+    @objc("setTarget:") fn set_target(o: Obj, target: Obj)
+    @objc("setAction:") fn set_action(o: Obj, action: Sel)
+    @objc("sendActionOn:") fn act_on(button: Obj, events: u64) -> i64
+    @objc("setTag:") fn set_tag(o: Obj, tag: i64)
+    @objc("tag") fn tag(o: Obj) -> i64
+
+    @objc("sharedApplication") fn shared_application(cls: Obj) -> Obj
+    @objc("setActivationPolicy:") fn set_activation_policy(app: Obj, policy: i64) -> bool
+    @objc("activateIgnoringOtherApps:") fn activate(app: Obj, on: bool)
+    @objc("currentEvent") fn current_event(app: Obj) -> Option<Obj>
+    @objc("run") fn run(app: Obj)
+    @objc("type") fn event_type(event: Obj) -> u64
+    @objc("keyCode") fn key_code(event: Obj) -> u16
+    @objc("locationInWindow") fn event_place(event: Obj) -> Point
+
+    @objc("systemStatusBar") fn system_status_bar(cls: Obj) -> Obj
+    @objc("statusItemWithLength:") fn status_item(bar: Obj, length: f64) -> Obj
+    @objc("button") fn button(item: Obj) -> Option<Obj>
+    @objc("setImagePosition:") fn set_image_place(button: Obj, place: u64)
+    @objc("setImage:") fn set_image(o: Obj, image: Obj)
+    @objc("imageNamed:") fn image_named(cls: Obj, name: Obj) -> Option<Obj>
+    @objc("setTemplate:") fn set_template(image: Obj, on: bool)
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(cls: Obj, name: Obj, label: Obj) -> Option<Obj>
+
+    @objc("setBehavior:") fn set_behavior(popover: Obj, behavior: i64)
+    @objc("setContentViewController:") fn set_controller(popover: Obj, controller: Obj)
+    @objc("contentViewController") fn controller(popover: Obj) -> Option<Obj>
+    @objc("setContentSize:") fn set_content_size(popover: Obj, move size: Point)
+    @objc("isShown") fn is_shown(popover: Obj) -> bool
+    @objc("performClose:") fn close(popover: Obj, sender: Obj)
+    @objc("showRelativeToRect:ofView:preferredEdge:") fn show(popover: Obj, move rect: bloodscreen.stage.Rect, view: Obj, edge: u64)
+
+    @objc("setView:") fn set_view(o: Obj, view: Obj)
+    @objc("view") fn view(o: Obj) -> Obj
+    @objc("superview") fn superview(view: Obj) -> Option<Obj>
+    @objc("initWithFrame:") fn init_frame(view: Obj, move frame: bloodscreen.stage.Rect) -> Obj
+    @objc("setFrame:") fn set_frame(view: Obj, move frame: bloodscreen.stage.Rect)
+    @objc("frame") fn frame(view: Obj) -> bloodscreen.stage.Rect
+    @objc("nextResponder") fn next_responder(view: Obj) -> Option<Obj>
+    @objc("keyDown:") fn pass_key(responder: Obj, event: Obj)
+    @objc("setControlSize:") fn set_control_size(control: Obj, size: u64)
+    @objc("setAccessibilityValue:") fn set_accessibility_value(o: Obj, value: Obj)
+    @objc("bounds") fn bounds(view: Obj) -> bloodscreen.stage.Rect
+    @objc("addSubview:") fn add_subview(view: Obj, child: Obj)
+    @objc("viewWithTag:") fn view_with_tag(view: Obj, tag: i64) -> Option<Obj>
+    @objc("setNeedsDisplay:") fn set_needs_display(view: Obj, on: bool)
+
+    @objc("labelWithString:") fn label(cls: Obj, text: Obj) -> Obj
+    @objc("wrappingLabelWithString:") fn wrapping_label(cls: Obj, text: Obj) -> Obj
+    @objc("setStringValue:") fn set_text(o: Obj, text: Obj)
+    @objc("setFont:") fn set_font(o: Obj, font: Obj)
+    @objc("setTextColor:") fn set_text_color(o: Obj, color: Obj)
+    @objc("setAlignment:") fn set_alignment(o: Obj, alignment: i64)
+    @objc("systemFontOfSize:weight:") fn font(cls: Obj, size: f64, weight: f64) -> Obj
+    @objc("monospacedDigitSystemFontOfSize:weight:") fn digits(cls: Obj, size: f64, weight: f64) -> Obj
+
+    @objc("sliderWithValue:minValue:maxValue:target:action:") fn slider(cls: Obj, value: f64, min: f64, max: f64, target: Obj, action: Sel) -> Obj
+    @objc("setContinuous:") fn set_continuous(o: Obj, on: bool)
+    @objc("doubleValue") fn double_value(o: Obj) -> f64
+    @objc("setDoubleValue:") fn set_double_value(o: Obj, value: f64)
+    @objc("buttonWithTitle:target:action:") fn push_button(cls: Obj, title: Obj, target: Obj, action: Sel) -> Obj
+    @objc("setBordered:") fn set_bordered(button: Obj, on: bool)
+    @objc("setContentTintColor:") fn set_tint(button: Obj, color: Obj)
+    @objc("initWithFrame:pullsDown:") fn init_popup(popup: Obj, move frame: bloodscreen.stage.Rect, pulls: bool) -> Obj
+    @objc("menu") fn menu(popup: Obj) -> Obj
+    @objc("selectItemWithTag:") fn select_tag(popup: Obj, tag: i64) -> bool
+    @objc("initWithTitle:action:keyEquivalent:") fn init_item(item: Obj, title: Obj, action: Option<Sel>, key: Obj) -> Obj
+    @objc("addItem:") fn add_item(menu: Obj, item: Obj)
+    @objc("separatorItem") fn separator(cls: Obj) -> Obj
+    @objc("sectionHeaderWithTitle:") fn section(cls: Obj, title: Obj) -> Obj
+
+    @objc("colorWithSRGBRed:green:blue:alpha:") fn rgb(cls: Obj, r: f64, g: f64, b: f64, a: f64) -> Obj
+    @objc("labelColor") fn label_color(cls: Obj) -> Obj
+    @objc("secondaryLabelColor") fn secondary_color(cls: Obj) -> Obj
+    @objc("tertiaryLabelColor") fn tertiary_color(cls: Obj) -> Obj
+    @objc("set") fn use_color(color: Obj)
+    @objc("bezierPathWithRoundedRect:xRadius:yRadius:") fn rounded(cls: Obj, move rect: bloodscreen.stage.Rect, rx: f64, ry: f64) -> Obj
+    @objc("bezierPath") fn path(cls: Obj) -> Obj
+    @objc("moveToPoint:") fn move_to(path: Obj, move p: Point)
+    @objc("lineToPoint:") fn line_to(path: Obj, move p: Point)
+    @objc("curveToPoint:controlPoint1:controlPoint2:") fn curve_to(path: Obj, move p: Point, move a: Point, move b: Point)
+    @objc("closePath") fn close_path(path: Obj)
+    @objc("addClip") fn clip(path: Obj)
+    @objc("fill") fn fill(path: Obj)
+    @objc("stroke") fn stroke(path: Obj)
+    @objc("setLineWidth:") fn set_line_width(path: Obj, width: f64)
+    @objc("saveGraphicsState") fn save_state(cls: Obj)
+    @objc("restoreGraphicsState") fn restore_state(cls: Obj)
+    @objc("initWithStartingColor:endingColor:") fn init_gradient(g: Obj, from_color: Obj, to_color: Obj) -> Obj
+    @objc("drawInBezierPath:angle:") fn draw_gradient(g: Obj, path: Obj, angle: f64)
+    @objc("drawFromPoint:toPoint:options:") fn draw_gradient_line(g: Obj, move a: Point, move b: Point, options: u64)
+    @objc("setObject:forKey:") fn put(dictionary: Obj, value: Obj, key: Obj)
+    @objc("drawInRect:withAttributes:") fn draw_text(text: Obj, move frame: bloodscreen.stage.Rect, attributes: Obj)
+    @objc("setLineBreakMode:") fn set_line_break(style: Obj, mode: u64)
+    @objc("setToolTip:") fn set_hint(view: Obj, text: Obj)
+    @objc("toolTip") fn hint(view: Obj) -> Option<Obj>
+    @objc("setBoxType:") fn set_box_type(box: Obj, kind: u64)
+    @objc("setBorderWidth:") fn set_border_width(box: Obj, width: f64)
+    @objc("setBorderColor:") fn set_border_color(box: Obj, color: Obj)
+    @objc("setCornerRadius:") fn set_corner_radius(box: Obj, radius: f64)
+    @objc("addSubview:positioned:relativeTo:") fn add_below(view: Obj, child: Obj, place: i64, other: Obj)
+    @objc("setFillColor:") fn set_fill_color(box: Obj, color: Obj)
+    @objc("windowBackgroundColor") fn ground_color(cls: Obj) -> Obj
+    @objc("colorWithAlphaComponent:") fn faded(color: Obj, alpha: f64) -> Obj
+
+    @objc("appearanceNamed:") fn appearance(cls: Obj, name: Obj) -> Option<Obj>
+    @objc("effectiveAppearance") fn look(app: Obj) -> Obj
+    @objc("setAppearance:") fn set_appearance(app: Obj, look: Obj)
+    @objc("setDelegate:") fn set_delegate(app: Obj, delegate: Obj)
+    @objc("window") fn window(view: Obj) -> Option<Obj>
+    @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
+    @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(w: Obj, move frame: bloodscreen.stage.Rect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("setReleasedWhenClosed:") fn set_released_when_closed(w: Obj, on: bool)
+    @objc("setTitle:") fn set_title(w: Obj, title: Obj)
+    @objc("setContentSize:") fn set_window_size(w: Obj, move size: Point)
+    @objc("setContentView:") fn set_window_view(w: Obj, view: Obj)
+    @objc("isVisible") fn is_visible(w: Obj) -> bool
+    @objc("center") fn center(w: Obj)
+    @objc("makeKeyAndOrderFront:") fn to_front(w: Obj, sender: Obj)
+    @objc("close") fn close_window(w: Obj)
+    @objc("applicationIconImage") fn app_icon(app: Obj) -> Obj
+    @objc("imageViewWithImage:") fn image_view(cls: Obj, image: Obj) -> Obj
+    @objc("radioButtonWithTitle:target:action:") fn radio(cls: Obj, title: Obj, target: Obj, action: Sel) -> Obj
+    @objc("checkboxWithTitle:target:action:") fn checkbox(cls: Obj, title: Obj, target: Obj, action: Sel) -> Obj
+    @objc("setState:") fn set_state(button: Obj, state: i64)
+    @objc("state") fn state(button: Obj) -> i64
+    @objc("setKeyEquivalent:") fn set_key(button: Obj, key: Obj)
+    @objc("standardUserDefaults") fn defaults(cls: Obj) -> Obj
+    @objc("integerForKey:") fn saved_number(defaults: Obj, key: Obj) -> i64
+    @objc("setInteger:forKey:") fn save_number(defaults: Obj, value: i64, key: Obj)
+    @objc("mainAppService") fn login_item(cls: Obj) -> Obj
+    @objc("status") fn login_status(item: Obj) -> i64
+    @objc("registerAndReturnError:") fn login_on(item: Obj, error: u64) -> bool
+    @objc("unregisterAndReturnError:") fn login_off(item: Obj, error: u64) -> bool
+
+    @objc("sharedWorkspace") fn workspace(cls: Obj) -> Obj
+    @objc("accessibilityDisplayShouldReduceMotion") fn reduce_motion(workspace: Obj) -> bool
+    @objc("screens") fn screens(cls: Obj) -> Obj
+    @objc("count") fn count(array: Obj) -> u64
+    @objc("objectAtIndex:") fn at(array: Obj, i: u64) -> Obj
+    @objc("addObject:") fn append(array: Obj, o: Obj)
+    @objc("subviews") fn subviews(view: Obj) -> Obj
+    @objc("contentView") fn window_view(w: Obj) -> Obj
+    @objc("setOpaque:") fn set_opaque(w: Obj, on: bool)
+    @objc("setBackgroundColor:") fn set_background(w: Obj, color: Obj)
+    @objc("clearColor") fn clear_color(cls: Obj) -> Obj
+    @objc("setHasShadow:") fn set_shadow(w: Obj, on: bool)
+    @objc("setIgnoresMouseEvents:") fn ignore_mouse(w: Obj, on: bool)
+    @objc("setLevel:") fn set_level(w: Obj, level: i64)
+    @objc("setCollectionBehavior:") fn set_spaces(w: Obj, behavior: u64)
+    @objc("setAlphaValue:") fn set_alpha(w: Obj, alpha: f64)
+    @objc("orderFrontRegardless") fn show_window(w: Obj)
+    @objc("setWantsLayer:") fn set_layered(view: Obj, on: bool)
+    @objc("setFrameOrigin:") fn move_view(view: Obj, move p: Point)
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn timer(cls: Obj, seconds: f64, target: Obj, action: Sel, info: u64, repeats: bool) -> Obj
+    @objc("invalidate") fn stop_timer(timer: Obj)
+
+    @objc("delegate") fn delegate(app: Obj) -> Option<Obj>
+    @objc("performSelectorOnMainThread:withObject:waitUntilDone:") fn on_main(o: Obj, action: Sel, value: Obj, wait: bool)
+    @objc("numberWithUnsignedLongLong:") fn boxed(cls: Obj, value: u64) -> Obj
+    @objc("unsignedLongLongValue") fn unboxed(number: Obj) -> u64
+    @objc("objectForKey:") fn entry(dictionary: Obj, key: Obj) -> Option<Obj>
+    @objc("removeObjectForKey:") fn drop_entry(dictionary: Obj, key: Obj)
+    @objc("pressedMouseButtons") fn mouse_buttons(cls: Obj) -> u64
+    @objc("deviceDescription") fn device(screen: Obj) -> Obj
+    @objc("localizedName") fn screen_name(screen: Obj) -> Obj
+    @objc("UTF8String") fn utf8(text: Obj) -> std.ffi.CStr
+
+    @objc("setAccessibilityLabel:") fn set_accessibility_label(o: Obj, label: Obj)
+    @objc("setAccessibilityElement:") fn set_accessible(o: Obj, on: bool)
+    @objc("setAccessibilityRole:") fn set_role(o: Obj, role: Obj)
+}
+
+/// A string the caller releases. Text with a NUL byte becomes empty.
+pub fn text(s: str) -> Obj needs { Ui } {
+    provide { std.mem.Arena } {
+        let c = std.ffi.CStr.from_str(s) catch { std.Malformed { .. } => c"" }
+        Ui.string(0, c, bloodscreen.native.UTF8)
+    }
+}
+
+/// The text of a string object.
+pub fn words(o: Obj) -> str needs { Ui } { Ui.utf8(o).to_str() ?? "" }
+
+pub fn number(o: Obj, name: std.ffi.CStr) -> u64 needs { Ui } {
+    let value: u64 = 0
+    let _ = Ui.get_field(o, name, mut value)
+    value
+}
+
+pub fn set_number(o: Obj, name: std.ffi.CStr, value: u64) needs { Ui } { let _ = Ui.set_field(o, name, value) }
+
+/// An object kept in a field. The field does not own it.
+pub fn object(o: Obj, name: std.ffi.CStr) -> Option<Obj> needs { Ui } {
+    let raw = number(o, name)
+    if raw == 0 { .None } else { .Some(Obj { raw }) }
+}
+
+pub fn set_object(o: Obj, name: std.ffi.CStr, value: Obj) needs { Ui } { set_number(o, name, value.raw) }
+
+pub fn add_number_field(cls: Obj, name: std.ffi.CStr) needs { Ui } { let _ = Ui.add_field(cls, name, 8, 3, c"Q") }

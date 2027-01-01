@@ -1,0 +1,36 @@
+/// Made-up displays for looking at the panel with more screens than are connected. Nothing here
+/// reaches a real display: the ids belong to none.
+namespace bloodscreen.demo
+
+pub const FIRST_ID: u32 = 900000
+pub const MOST: u64 = 5
+
+pub struct Sample {
+    pub id: u32
+    pub name: str
+    pub builtin: bool
+    pub bounds: bloodscreen.stage.Rect
+    /// Brightness, contrast, volume; empty for a display that can't be controlled.
+    pub levels: Vec<u64>
+}
+
+priv fn sample(n: u32, name: str, builtin: bool, x: f64, y: f64, w: f64, h: f64, move levels: Vec<u64>) -> Sample {
+    Sample { id: FIRST_ID + n, name: name.clone(), builtin, bounds: bloodscreen.stage.Rect { x, y, w, h }, levels: move levels }
+}
+
+/// The first `count` displays of a busy desk.
+pub fn displays(count: u64) -> Vec<Sample> {
+    let out: Vec<Sample> = []
+    out.push(sample(0, "Studio Display", false, 0.0, 0.0, 2560.0, 1440.0, [80, 75, 40]))
+    if count > 1 { out.push(sample(1, "Built-in display", true, 1700.0, 1440.0, 1728.0, 1117.0, [62])) }
+    if count > 2 { out.push(sample(2, "DELL U2723QE", false, 2560.0, 0.0, 2560.0, 1440.0, [45, 70, 55])) }
+    if count > 3 { out.push(sample(3, "EIZO EV2460", false, 5120.0, -240.0, 1200.0, 1920.0, [20, 50])) }
+    if count > 4 { out.push(sample(4, "Projector", false, -1920.0, 360.0, 1920.0, 1080.0, [])) }
+    out
+}
+
+pub fn mode(s: Sample) -> bloodscreen.display.Mode {
+    let w = s.bounds.w.to_u64()
+    let h = s.bounds.h.to_u64()
+    bloodscreen.display.Mode { id: 1, width: w, height: h, pixel_width: w * 2, pixel_height: h * 2, hertz: 60, listed: true }
+}

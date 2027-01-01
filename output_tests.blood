@@ -1,0 +1,16 @@
+namespace bloodscreen.output
+
+// Paths recorded on an M4 Max.
+const SCREEN: str = "IOService:/AppleARMPE/arm-io@10F00000/AppleH16GFamilyIO/dispext0@A0000000/IOMobileFramebufferShim"
+const CHANNEL: str = "IOService:/AppleARMPE/arm-io@10F00000/AppleH16GFamilyIO/dcpext0@A2E00000/AppleASCWrapV6/iop-dcpext0-nub/RTBuddy(DCPEXT0)/DCPEXT0Endpoint11/AFKDCPEXT0Endpoint11/AFKEPInterfaceServiceKextV2/dispext0:dcpav-service-epic:0/DCPAVServiceProxy"
+
+test "a display finds the channel of its own output only" {
+    assert name_in(SCREEN) == "dispext0"
+    assert serves(CHANNEL, "dispext0")
+    assert !serves(CHANNEL, "dispext1") && !serves(CHANNEL, "disp0")
+}
+
+test "no output matches no channel" {
+    assert name_in("IOService:/nothing/here") == "" && name_in("") == ""
+    assert !serves(CHANNEL, "")
+}

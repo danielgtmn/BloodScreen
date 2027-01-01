@@ -1,0 +1,31 @@
+/// Brightness of Apple's own displays. macOS has no public call for it, so the two functions are
+/// looked up at run time and the control is simply absent where they are missing.
+namespace bloodscreen.backlight
+
+pub extern service Loader {
+    fn open(path: std.ffi.CStr, mode: i32) -> u64 = "dlopen"
+    fn find(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+}
+
+pub extern service Calls {
+    @indirect fn get(fp: u64, id: u32, mut level: f32) -> i32
+    @indirect fn set(fp: u64, id: u32, level: f32) -> i32
+}
+
+priv fn lookup(name: std.ffi.CStr) -> u64 needs { Loader } {
+    let library = Loader.open(c"/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", 1)
+    if library == 0 { 0 } else { Loader.find(library, name) }
+}
+
+pub fn read(id: u32) -> Option<u64> needs { Loader, Calls } {
+    let call = lookup(c"DisplayServicesGetBrightness")
+    if call == 0 { return .None }
+    let level: f32 = 0.0
+    if Calls.get(call, id, mut level) != 0 { return .None }
+    .Some(std.num.min((level.to_f64() * 100.0 + 0.5).to_u64(), 100))
+}
+
+pub fn write(id: u32, percent: u64) -> bool needs { Loader, Calls } {
+    let call = lookup(c"DisplayServicesSetBrightness")
+    call != 0 && Calls.set(call, id, (percent.to_f64() / 100.0).to_f32()) == 0
+}

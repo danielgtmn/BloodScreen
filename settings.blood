@@ -1,0 +1,222 @@
+/// The app's window: a welcome on first launch, the settings afterwards. Saved choices live in the
+/// user's defaults.
+namespace bloodscreen.settings
+
+@derive(Copy, Eq, Show)
+pub enum Layout { Desk, List }
+
+pub extern service Callbacks {
+    @c_symbol("bloodscreen_settings_open") fn open() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_layout_picked") fn layout() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_display_checked") fn checked() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_login_changed") fn login() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_show_controls") fn controls() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_reopened") fn reopened() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> i64>
+}
+
+priv const WIDTH: f64 = 460.0
+priv const PAD: f64 = 28.0
+priv const LINE: f64 = 44.0
+
+/// The icon in the welcome, where the liquid's last drop lands. Measured from the window's corner.
+pub const ICON: bloodscreen.stage.Rect = bloodscreen.stage.Rect { x: 22.0, y: 90.0, w: 72.0, h: 72.0 }
+priv const WELCOME_HEAD: f64 = 104.0
+
+priv fn saved(key: str) -> i64 needs { bloodscreen.ui.Ui } {
+    let k = bloodscreen.ui.text(key)
+    let value = bloodscreen.ui.Ui.saved_number(bloodscreen.ui.Ui.defaults(bloodscreen.ui.Ui.class(c"NSUserDefaults")), k)
+    bloodscreen.ui.Ui.release(k)
+    value
+}
+
+priv fn save(key: str, value: i64) needs { bloodscreen.ui.Ui } {
+    let k = bloodscreen.ui.text(key)
+    bloodscreen.ui.Ui.save_number(bloodscreen.ui.Ui.defaults(bloodscreen.ui.Ui.class(c"NSUserDefaults")), value, k)
+    bloodscreen.ui.Ui.release(k)
+}
+
+pub fn layout() -> Layout needs { bloodscreen.ui.Ui } { if saved("layout") == 1 { .List } else { .Desk } }
+
+pub fn choose(l: Layout) needs { bloodscreen.ui.Ui } { save("layout", if l == .List { 1 } else { 0 }) }
+
+/// Whether the user took a display out of the panel.
+pub fn hidden(key: str) -> bool needs { bloodscreen.ui.Ui } { saved("hidden.$key") == 1 }
+
+/// Whether the welcome window has been open. From then on the first launch never plays again.
+pub fn welcomed() -> bool needs { bloodscreen.ui.Ui } { saved("welcomed") == 1 }
+
+/// Added to the panel's class, which is the target of every control.
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenSettings:"), Callbacks.open(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLayout:"), Callbacks.layout(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenShow:"), Callbacks.checked(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLogin:"), Callbacks.login(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), Callbacks.controls(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_question(panel, bloodscreen.ui.Ui.sel(c"applicationShouldHandleReopen:hasVisibleWindows:"), Callbacks.reopened(), c"B@:@B")
+}
+
+priv fn font(size: f64, weight: f64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), size, weight) }
+priv fn strong() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")) }
+priv fn quiet() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")) }
+
+priv fn line(view: bloodscreen.ui.Obj, s: str, font: bloodscreen.ui.Obj, color: bloodscreen.ui.Obj, x: f64, y: f64, h: f64) needs { bloodscreen.ui.Ui } {
+    let _ = bloodscreen.menubar.add_label(view, s, font, color, bloodscreen.stage.Rect { x, y, w: WIDTH - PAD - x, h })
+}
+
+priv fn add_choice(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: str, note: str, value: i64, on: bool, y: f64) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
+    let radio = bloodscreen.ui.Ui.radio(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenLayout:"))
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_tag(radio, value)
+    bloodscreen.ui.Ui.set_state(radio, if on { 1 } else { 0 })
+    bloodscreen.ui.Ui.set_frame(radio, bloodscreen.stage.Rect { x: PAD, y: y + 20.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
+    bloodscreen.ui.Ui.add_subview(view, radio)
+    line(view, note, font(12.0, 0.0), quiet(), PAD + 20.0, y + 3.0, 16.0)
+}
+
+priv fn add_button(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: str, action: bloodscreen.ui.Sel, x: f64, main: bool) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
+    let button = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, action)
+    bloodscreen.ui.Ui.release(t)
+    if main {
+        let enter = bloodscreen.ui.text("\r")
+        bloodscreen.ui.Ui.set_key(button, enter)
+        bloodscreen.ui.Ui.release(enter)
+    }
+    bloodscreen.ui.Ui.set_frame(button, bloodscreen.stage.Rect { x, y: 20.0, w: if title.len() < 6 { 86.0 } else { 132.0 }, h: 32.0 })
+    bloodscreen.ui.Ui.add_subview(view, button)
+}
+
+priv fn login_state() -> i64 needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.login_status(bloodscreen.ui.Ui.login_item(bloodscreen.ui.Ui.class(c"SMAppService"))) }
+
+/// Builds the window's content anew and brings it to the front.
+pub fn open(panel: bloodscreen.ui.Obj, welcome: bool) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let shown = bloodscreen.desk.gather(panel, .None)
+    let head: f64 = if welcome { WELCOME_HEAD } else { 20.0 }
+    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0
+    let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
+    let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
+    let y = height - head
+    if welcome {
+        let icon = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), bloodscreen.ui.Ui.app_icon(app))
+        bloodscreen.ui.Ui.set_frame(icon, bloodscreen.stage.Rect { x: ICON.x, y: height - ICON.y, w: ICON.w, h: ICON.h })
+        bloodscreen.ui.Ui.add_subview(view, icon)
+        line(view, "Welcome to BloodScreen", font(20.0, 0.3), strong(), PAD + 78.0, y + 49.0, 26.0)
+        line(view, "It lives in the menu bar, at the top of your screen.", font(13.0, 0.0), quiet(), PAD + 78.0, y + 28.0, 18.0)
+    }
+    y = y - 30.0
+    line(view, "Displays in the panel", font(15.0, 0.3), strong(), PAD, y + 4.0, 20.0)
+    for s in shown {
+        y = y - LINE
+        let name = bloodscreen.ui.text(s.name)
+        let check = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), name, panel, bloodscreen.ui.Ui.sel(c"bloodscreenShow:"))
+        bloodscreen.ui.Ui.release(name)
+        bloodscreen.ui.Ui.set_tag(check, s.id.to_i64())
+        bloodscreen.ui.Ui.set_state(check, if hidden(s.key) { 0 } else { 1 })
+        bloodscreen.ui.Ui.set_frame(check, bloodscreen.stage.Rect { x: PAD, y: y + 20.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
+        bloodscreen.ui.Ui.add_subview(view, check)
+        line(view, bloodscreen.desk.summary(s), font(12.0, 0.0), quiet(), PAD + 20.0, y + 3.0, 16.0)
+    }
+    y = y - 46.0
+    line(view, "Layout", font(15.0, 0.3), strong(), PAD, y + 4.0, 20.0)
+    let now = layout()
+    y = y - LINE
+    add_choice(view, panel, "Desk", "Your displays as they stand, with the controls of one at a time", 0, now == .Desk, y)
+    y = y - LINE
+    add_choice(view, panel, "List", "Every display and all its controls, one below the other", 1, now == .List, y)
+
+    y = y - 52.0
+    let t = bloodscreen.ui.text("Open at login")
+    let login = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenLogin:"))
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_state(login, if login_state() == 1 { 1 } else { 0 })
+    bloodscreen.ui.Ui.set_frame(login, bloodscreen.stage.Rect { x: PAD, y: y + 10.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
+    bloodscreen.ui.Ui.add_subview(view, login)
+
+    if welcome {
+        add_button(view, panel, "Take the tour", bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), WIDTH - PAD - 126.0, true)
+        add_button(view, panel, "Skip", bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), WIDTH - PAD - 126.0 - 92.0, false)
+    } else {
+        add_button(view, panel, "Show controls", bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), WIDTH - PAD - 126.0, true)
+        add_button(view, panel, "Take the tour", bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), PAD - 6.0, false)
+    }
+
+    let window = match bloodscreen.ui.object(panel, c"window") {
+        .Some(w) => w
+        .None => {
+            // Titled and closable; kept after closing, so it can open again.
+            let w = bloodscreen.ui.Ui.init_window(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSWindow")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: height }, 3, 2, false)
+            bloodscreen.ui.Ui.set_released_when_closed(w, false)
+            let title = bloodscreen.ui.text("BloodScreen")
+            bloodscreen.ui.Ui.set_title(w, title)
+            bloodscreen.ui.Ui.release(title)
+            bloodscreen.ui.set_object(panel, c"window", w)
+            w
+        }
+    }
+    bloodscreen.ui.Ui.set_window_size(window, bloodscreen.ui.Point { x: WIDTH, y: height })
+    bloodscreen.ui.Ui.set_window_view(window, view)
+    bloodscreen.ui.Ui.release(view)
+    if !bloodscreen.ui.Ui.is_visible(window) { bloodscreen.ui.Ui.center(window) }
+    save("welcomed", 1)
+    bloodscreen.ui.Ui.activate(app, true)
+    bloodscreen.ui.Ui.to_front(window, panel)
+}
+
+priv fn close_panel(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"popover") is .Some(popover) { if bloodscreen.ui.Ui.is_shown(popover) { bloodscreen.ui.Ui.close(popover, panel) } }
+}
+
+@c_fn("bloodscreen_settings_open")
+pub fn settings_open(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        close_panel(this)
+        open(this, false)
+    }
+}
+
+/// Opening the app again while it runs shows the window: the way in when the icon has no room.
+@c_fn("bloodscreen_reopened")
+pub fn reopened(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _app: bloodscreen.ui.Obj) -> i64 {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { open(this, false) }
+    0
+}
+
+@c_fn("bloodscreen_layout_picked")
+pub fn layout_picked(_this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui } { save("layout", bloodscreen.ui.Ui.tag(sender)) }
+}
+
+/// A display's checkbox: on shows it in the panel, off leaves it out.
+@c_fn("bloodscreen_display_checked")
+pub fn display_checked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        for s in bloodscreen.desk.gather(this, .None) {
+            if s.id.to_i64() == bloodscreen.ui.Ui.tag(sender) { save("hidden.${s.key}", if bloodscreen.ui.Ui.state(sender) == 1 { 0 } else { 1 }) }
+        }
+    }
+}
+
+@c_fn("bloodscreen_show_controls")
+pub fn show_controls(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        if bloodscreen.ui.object(this, c"window") is .Some(w) { bloodscreen.ui.Ui.close_window(w) }
+        bloodscreen.menubar.open_panel(this)
+    }
+}
+
+@c_fn("bloodscreen_login_changed")
+pub fn login_changed(_this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf } {
+        let item = bloodscreen.ui.Ui.login_item(bloodscreen.ui.Ui.class(c"SMAppService"))
+        let wanted = bloodscreen.ui.Ui.state(sender) == 1
+        let done = if wanted { bloodscreen.ui.Ui.login_on(item, 0) } else { bloodscreen.ui.Ui.login_off(item, 0) }
+        let status = bloodscreen.ui.Ui.login_status(item)
+        bloodscreen.ui.Ui.set_state(sender, if status == 1 { 1 } else { 0 })
+        if status == 2 {
+            bloodscreen.menubar.inform(c"Allow BloodScreen under Login Items in System Settings.")
+        } else if !done {
+            bloodscreen.menubar.inform(c"Opening at login couldn't be changed.")
+        }
+    }
+}

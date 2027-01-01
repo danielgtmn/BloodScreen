@@ -1,0 +1,99 @@
+/// A short tour inside the real panel. A step is done by trying it, or skipped with its button.
+namespace bloodscreen.tour
+
+@derive(Copy, Eq, Show)
+pub enum Step { Brightness, Pick, Levels, Resolution, Layouts, Settings }
+
+pub extern service Callbacks {
+    @c_symbol("bloodscreen_tour_start") fn start() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_tour_layout") fn layout() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_tour_skip") fn skip() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_tour_next") fn next() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+}
+
+/// The steps that make sense on this desk. `list` is the layout the tour began in: the list has
+/// nothing to pick, as it shows every display's controls.
+pub fn steps(list: bool, displays: u64, monitors: u64) -> Vec<Step> {
+    let out: Vec<Step> = [.Brightness]
+    if !list && displays > 1 { out.push(.Pick) }
+    if monitors > 0 { out.push(.Levels) }
+    out.push(.Resolution)
+    out.push(.Layouts)
+    out.push(.Settings)
+    out
+}
+
+/// What the strip says; `list` is the layout on show now.
+pub fn words(s: Step, list: bool) -> str {
+    match s {
+        .Brightness => if list { "Drag inside a bar to change that display's brightness." } else { "Drag up or down inside a display to change its brightness." }
+        .Pick => "Click another display to see its controls."
+        .Levels => "Contrast and volume, on monitors that let you change them."
+        .Resolution => "Change the resolution. It goes back after 15 seconds unless you keep it."
+        .Layouts => "There are two layouts."
+        .Settings => "Settings has the layouts, opening at login and this tour."
+    }
+}
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    // `tour` is 0 while there is none, else the number of the current step.
+    for name in [c"tour", c"tour_list"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), Callbacks.start(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourNext:"), Callbacks.next(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourSkip:"), Callbacks.skip(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourLayout:"), Callbacks.layout(), c"v@:@")
+}
+
+/// The steps of the running tour.
+pub fn running(panel: bloodscreen.ui.Obj, displays: u64, monitors: u64) -> Vec<Step> needs { bloodscreen.ui.Ui } {
+    steps(bloodscreen.ui.number(panel, c"tour_list") == 1, displays, monitors)
+}
+
+pub fn current(panel: bloodscreen.ui.Obj, displays: u64, monitors: u64) -> Option<Step> needs { bloodscreen.ui.Ui } {
+    let now = bloodscreen.ui.number(panel, c"tour")
+    let all = running(panel, displays, monitors)
+    if now == 0 || now > all.len() { .None } else { .Some(all[now - 1]) }
+}
+
+/// Moves on if `s` is what the tour is waiting for. Only the first two steps wait for a try, and
+/// they come before the one that depends on `monitors`.
+pub fn tried(panel: bloodscreen.ui.Obj, s: Step, displays: u64) -> bool needs { bloodscreen.ui.Ui } {
+    if current(panel, displays, 1) != .Some(s) { return false }
+    bloodscreen.ui.set_number(panel, c"tour", bloodscreen.ui.number(panel, c"tour") + 1)
+    true
+}
+
+@c_fn("bloodscreen_tour_start")
+pub fn tour_start(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        bloodscreen.ui.set_number(this, c"tour", 1)
+        bloodscreen.ui.set_number(this, c"tour_list", if bloodscreen.settings.layout() == .List { 1 } else { 0 })
+        if bloodscreen.ui.object(this, c"window") is .Some(w) { bloodscreen.ui.Ui.close_window(w) }
+        bloodscreen.menubar.open_panel(this)
+    }
+}
+
+@c_fn("bloodscreen_tour_next")
+pub fn tour_next(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        bloodscreen.ui.set_number(this, c"tour", bloodscreen.ui.number(this, c"tour") + 1)
+        bloodscreen.menubar.refresh(this)
+    }
+}
+
+/// Shows the other layout at once, so both can be compared before choosing.
+@c_fn("bloodscreen_tour_layout")
+pub fn tour_layout(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        bloodscreen.settings.choose(if bloodscreen.settings.layout() == .List { .Desk } else { .List })
+        bloodscreen.menubar.refresh(this)
+    }
+}
+
+@c_fn("bloodscreen_tour_skip")
+pub fn tour_skip(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        bloodscreen.ui.set_number(this, c"tour", 0)
+        bloodscreen.menubar.refresh(this)
+    }
+}

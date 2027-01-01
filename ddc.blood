@@ -1,0 +1,70 @@
+/// DDC/CI packets: the bytes a monitor expects over I2C to read or change one of its settings.
+/// Pure, so every rule here is tested without a monitor.
+namespace bloodscreen.ddc
+
+/// The monitor's 7-bit I2C address and the register every packet starts at.
+pub const CHIP: u32 = 55
+pub const REGISTER: u32 = 81
+pub const REPLY_LEN: u64 = 11
+
+@derive(Copy, Eq, Show)
+pub enum Control { Brightness, Contrast, Volume }
+
+/// A setting's current value on the monitor's own scale, which is often not 0 to 100.
+@derive(Copy, Eq, Show)
+pub struct Level { pub current: u16, pub max: u16 }
+
+@derive(Copy, Eq, Show)
+pub enum ReplyError { Damaged, Stale, Unsupported }
+
+pub fn code(c: Control) -> u8 {
+    match c {
+        .Brightness => 16
+        .Contrast => 18
+        .Volume => 98
+    }
+}
+
+/// `seed` is the address bytes that count towards the checksum but are not in the packet.
+priv fn checksum(seed: u8, bytes: [u8]) -> u8 {
+    let sum = seed
+    for b in bytes { sum = sum ^ b }
+    sum
+}
+
+pub fn read_request(c: Control) -> Vec<u8> {
+    let out: Vec<u8> = [130, 1, code(c)]
+    out.push(checksum(63, out))
+    out
+}
+
+pub fn write_request(c: Control, value: u16) -> Vec<u8> {
+    let out: Vec<u8> = [132, 3, code(c), (value >> 8).to_u8(), (value & 255).to_u8()]
+    out.push(checksum(63, out))
+    out
+}
+
+/// Reads a reply to `read_request(c)`. A monitor that missed the request repeats an older answer,
+/// so the setting's code is checked as well as the checksum.
+pub fn parse_reply(c: Control, bytes: [u8]) -> Level fails { ReplyError } {
+    if bytes.len() != REPLY_LEN { fail .Damaged }
+    if checksum(80, bytes[0..10]) != bytes[10] { fail .Damaged }
+    if bytes[1] != 136 || bytes[2] != 2 { fail .Damaged }
+    if bytes[4] != code(c) { fail .Stale }
+    if bytes[3] != 0 { fail .Unsupported }
+    let max = bytes[6].to_u16() * 256 + bytes[7].to_u16()
+    if max == 0 { fail .Unsupported }
+    Level { current: bytes[8].to_u16() * 256 + bytes[9].to_u16(), max }
+}
+
+/// `percent` on the monitor's scale, rounded to the nearest step.
+pub fn from_percent(percent: u64, max: u16) -> u16 {
+    let p = std.num.min(percent, 100)
+    ((p * max.to_u64() + 50) / 100).to_u16()
+}
+
+pub fn to_percent(l: Level) -> u64 {
+    if l.max == 0 { return 0 }
+    let m = l.max.to_u64()
+    std.num.min((l.current.to_u64() * 100 + m / 2) / m, 100)
+}

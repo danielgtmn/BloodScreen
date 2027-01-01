@@ -1,0 +1,961 @@
+/// The menu bar icon and its panel. The panel is rebuilt each time it opens or another display is
+/// picked, so it always shows the displays and levels of that moment.
+namespace bloodscreen.menubar
+
+/// Three or more displays get a wider panel, so their names still fit.
+priv const NARROW: f64 = 340.0
+priv const WIDE: f64 = 440.0
+pub const PAD: f64 = 16.0
+priv const STAGE_HEIGHT: f64 = 150.0
+priv const TALL_STAGE: f64 = 190.0
+priv const ROW: f64 = 30.0
+priv const FOOTER: f64 = 44.0
+priv const LIST: f64 = 412.0
+priv const BAR: f64 = 42.0
+priv const DETAILS: f64 = 32.0
+priv const LIST_GAP: f64 = 12.0
+priv const STRIP: f64 = 62.0
+
+/// What a screen's `level` field holds when its brightness can't be read.
+pub const NO_LEVEL: u64 = 1000
+/// Tag values next to a control's own code: its number, and the drawn screen.
+priv const VALUE_TAG: i32 = 1000
+pub const SCREEN_TAG: i32 = 5000
+priv const RESOLUTION_TAG: i32 = 6000
+priv const SETTINGS_TAG: i32 = 7000
+
+pub extern service Callbacks {
+    @c_symbol("bloodscreen_screens_changed") fn screens() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_toggle") fn toggle() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_slider_moved") fn slide() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_mode_picked") fn mode() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_screen_down") fn down() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_screen_dragged") fn dragged() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_screen_up") fn up() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_screen_key") fn key() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_screen_draw") fn draw() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> ()>
+    @c_symbol("bloodscreen_screen_focus") fn focus() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> ()>
+    @c_symbol("bloodscreen_screen_bounds") fn focus_bounds() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> bloodscreen.stage.Rect>
+    @c_symbol("bloodscreen_screen_tag") fn tag() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> i64>
+    @c_symbol("bloodscreen_screen_press") fn press() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> i64>
+    @c_symbol("bloodscreen_screen_more") fn more() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> i64>
+    @c_symbol("bloodscreen_screen_less") fn less() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> i64>
+    @c_symbol("bloodscreen_yes") fn yes() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel) -> i64>
+}
+
+/// A control's tag holds the display and, below it, which setting or resolution it stands for.
+priv const TAG_BASE: i64 = 1048576
+
+pub fn pack_tag(display: u32, value: i32) -> i64 { display.to_i64() * TAG_BASE + value.to_i64() }
+pub fn tag_display(tag: i64) -> u32 { (tag / TAG_BASE).to_u32() }
+pub fn tag_value(tag: i64) -> i32 { (tag % TAG_BASE).to_i32() }
+
+pub fn control_name(c: bloodscreen.ddc.Control) -> str {
+    match c {
+        .Brightness => "Brightness"
+        .Contrast => "Contrast"
+        .Volume => "Volume"
+    }
+}
+
+priv fn control_of(code: i32) -> Option<bloodscreen.ddc.Control> {
+    match code {
+        16 => .Some(.Brightness)
+        18 => .Some(.Contrast)
+        98 => .Some(.Volume)
+        _ => .None
+    }
+}
+
+priv fn find(id: u32) -> Option<bloodscreen.display.Display> needs { bloodscreen.native.Cg } {
+    for d in bloodscreen.display.online() { if d.id == id { return .Some(d) } }
+    .None
+}
+
+pub fn mode_title(m: bloodscreen.display.Mode) -> str {
+    let sharp = if m.sharp() { " (sharp)" } else { "" }
+    "${m.width} × ${m.height}, ${m.hertz} Hz$sharp"
+}
+
+/// Sets a level: at once on Apple's displays, through the monitors' queue on others.
+priv fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.native.Cf, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if bloodscreen.ui.number(panel, c"demo") > 0 { return }
+    if c == .Brightness && bloodscreen.backlight.read(id) is .Some(_) {
+        if !bloodscreen.backlight.write(id, percent) { inform(c"The brightness couldn't be changed.") }
+        return
+    }
+    bloodscreen.levels.change(panel, id, c, percent)
+}
+
+/// A monitor reported a level the panel doesn't show yet.
+pub fn level_changed(panel: bloodscreen.ui.Obj, id: u32, code: i32, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
+    // Nothing moves under a pressed mouse button; the release sets its own level anyway.
+    if !bloodscreen.ui.Ui.is_shown(popover) || bloodscreen.ui.Ui.mouse_buttons(bloodscreen.ui.Ui.class(c"NSEvent")) != 0 { return }
+    let .Some(controller) = bloodscreen.ui.Ui.controller(popover) else { return }
+    let content = bloodscreen.ui.Ui.view(controller)
+    let shown = bloodscreen.ui.Ui.view_with_tag(content, pack_tag(id, code)) is .Some(_)
+    if code == 16 {
+        if bloodscreen.ui.Ui.view_with_tag(content, pack_tag(id, SCREEN_TAG)) is .Some(screen) { shown = bloodscreen.ui.number(screen, c"level") != NO_LEVEL }
+    }
+    if shown {
+        show_level(content, id, code, percent)
+    } else if bloodscreen.ui.number(panel, c"picked") == id.to_u64() || code == 16 || bloodscreen.settings.layout() == .List {
+        // A control turned up that had no place yet.
+        refresh(panel)
+    }
+}
+
+// ---- Building the panel ----
+
+pub fn add_label(view: bloodscreen.ui.Obj, s: str, font: bloodscreen.ui.Obj, color: bloodscreen.ui.Obj, frame: bloodscreen.stage.Rect) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(s)
+    let label = bloodscreen.ui.Ui.label(bloodscreen.ui.Ui.class(c"NSTextField"), t)
+    bloodscreen.ui.Ui.set_font(label, font)
+    bloodscreen.ui.Ui.set_text_color(label, color)
+    bloodscreen.ui.Ui.set_frame(label, frame)
+    bloodscreen.ui.Ui.add_subview(view, label)
+    bloodscreen.ui.Ui.release(t)
+    label
+}
+
+priv fn red() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 0.851, 0.149, 0.247, 1.0) }
+
+priv fn add_level(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, r: bloodscreen.desk.Reading, y: f64, width: f64) needs { bloodscreen.ui.Ui } {
+    let fonts = bloodscreen.ui.Ui.class(c"NSFont")
+    let colors = bloodscreen.ui.Ui.class(c"NSColor")
+    let code = bloodscreen.ddc.code(r.control).to_i32()
+    let _ = add_label(view, control_name(r.control), bloodscreen.ui.Ui.font(fonts, 13.0, 0.0), bloodscreen.ui.Ui.label_color(colors), bloodscreen.stage.Rect { x: PAD, y: y + 6.0, w: 84.0, h: 18.0 })
+    let slider = bloodscreen.ui.Ui.slider(bloodscreen.ui.Ui.class(c"NSSlider"), r.percent.to_f64(), 0.0, 100.0, target, bloodscreen.ui.Ui.sel(c"bloodscreenSlide:"))
+    bloodscreen.ui.Ui.set_frame(slider, bloodscreen.stage.Rect { x: 102.0, y: y + 3.0, w: width - 164.0, h: 24.0 })
+    bloodscreen.ui.Ui.set_continuous(slider, true)
+    bloodscreen.ui.Ui.set_tag(slider, pack_tag(id, code))
+    let name = bloodscreen.ui.text(control_name(r.control))
+    bloodscreen.ui.Ui.set_accessibility_label(slider, name)
+    bloodscreen.ui.Ui.release(name)
+    bloodscreen.ui.Ui.add_subview(view, slider)
+    let value = add_label(view, "${r.percent}%", bloodscreen.ui.Ui.digits(fonts, 13.0, 0.0), bloodscreen.ui.Ui.secondary_color(colors), bloodscreen.stage.Rect { x: width - PAD - 44.0, y: y + 6.0, w: 44.0, h: 18.0 })
+    bloodscreen.ui.Ui.set_alignment(value, 2)
+    bloodscreen.ui.Ui.set_tag(value, pack_tag(id, code + VALUE_TAG))
+}
+
+priv fn add_modes(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, modes: Vec<bloodscreen.display.Mode>) needs { bloodscreen.ui.Ui } {
+    let key = bloodscreen.ui.text("")
+    for m in modes {
+        let t = bloodscreen.ui.text(mode_title(m))
+        let item = bloodscreen.ui.Ui.init_item(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSMenuItem")), t, .Some(bloodscreen.ui.Ui.sel(c"bloodscreenMode:")), key)
+        bloodscreen.ui.Ui.set_target(item, target)
+        bloodscreen.ui.Ui.set_tag(item, pack_tag(id, m.id))
+        bloodscreen.ui.Ui.add_item(menu, item)
+        bloodscreen.ui.Ui.release(item)
+        bloodscreen.ui.Ui.release(t)
+    }
+    bloodscreen.ui.Ui.release(key)
+}
+
+priv fn add_resolution(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, all: Vec<bloodscreen.display.Mode>, current: Option<bloodscreen.display.Mode>, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui } {
+    let popup = bloodscreen.ui.Ui.init_popup(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPopUpButton")), frame, false)
+    if frame.w < 210.0 {
+        bloodscreen.ui.Ui.set_bordered(popup, false)
+        bloodscreen.ui.Ui.set_font(popup, bloodscreen.ui.Ui.digits(bloodscreen.ui.Ui.class(c"NSFont"), 12.0, 0.0))
+    }
+    let menu = bloodscreen.ui.Ui.menu(popup)
+    add_modes(menu, target, id, bloodscreen.display.choices(all, true))
+    let hidden = bloodscreen.display.choices(all, false)
+    if !hidden.is_empty() {
+        let title = bloodscreen.ui.text("Hidden by macOS")
+        bloodscreen.ui.Ui.add_item(menu, bloodscreen.ui.Ui.separator(bloodscreen.ui.Ui.class(c"NSMenuItem")))
+        bloodscreen.ui.Ui.add_item(menu, bloodscreen.ui.Ui.section(bloodscreen.ui.Ui.class(c"NSMenuItem"), title))
+        bloodscreen.ui.Ui.release(title)
+        add_modes(menu, target, id, hidden)
+    }
+    if current is .Some(now) {
+        for m in all {
+            if m.width == now.width && m.height == now.height && m.hertz == now.hertz && m.sharp() == now.sharp() {
+                if bloodscreen.ui.Ui.select_tag(popup, pack_tag(id, m.id)) { break }
+            }
+        }
+    }
+    let name = bloodscreen.ui.text("Resolution")
+    bloodscreen.ui.Ui.set_tag(popup, pack_tag(id, RESOLUTION_TAG))
+    bloodscreen.ui.Ui.set_accessibility_label(popup, name)
+    bloodscreen.ui.Ui.release(name)
+    bloodscreen.ui.Ui.add_subview(view, popup)
+    bloodscreen.ui.Ui.release(popup)
+}
+
+priv fn add_screen(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, s: bloodscreen.desk.Shown, frame: bloodscreen.stage.Rect, picked: bool, bar: bool) needs { bloodscreen.ui.Ui } {
+    let screen = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"BloodScreenDisplay")), frame)
+    let level = bloodscreen.desk.brightness_of(s)
+    bloodscreen.ui.set_number(screen, c"display", s.id.to_u64())
+    bloodscreen.ui.set_number(screen, c"level", level)
+    bloodscreen.ui.set_number(screen, c"picked", if picked { 1 } else { 0 })
+    bloodscreen.ui.set_number(screen, c"bar", if bar { 1 } else { 0 })
+    bloodscreen.ui.set_object(screen, c"panel", panel)
+    let label = bloodscreen.ui.text(s.name)
+    let spoken = bloodscreen.ui.text(if level == NO_LEVEL { "" } else { "$level%" })
+    let role = bloodscreen.ui.text("AXSlider")
+    bloodscreen.ui.Ui.set_accessible(screen, true)
+    bloodscreen.ui.Ui.set_role(screen, role)
+    bloodscreen.ui.Ui.set_accessibility_label(screen, label)
+    bloodscreen.ui.Ui.set_accessibility_value(screen, spoken)
+    bloodscreen.ui.Ui.release(spoken)
+    // Drawn on the screen as well, so it is the short form.
+    let hint = bloodscreen.ui.text(if s.builtin && !bar { "Built-in" } else { s.name.clone() })
+    bloodscreen.ui.Ui.set_hint(screen, hint)
+    bloodscreen.ui.Ui.release(hint)
+    bloodscreen.ui.Ui.release(role)
+    bloodscreen.ui.Ui.release(label)
+    bloodscreen.ui.Ui.add_subview(view, screen)
+    bloodscreen.ui.Ui.release(screen)
+}
+
+priv fn ground(width: f64, height: f64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let all = bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: width, h: height }
+    let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), all)
+    // Steadier than the popover's own ground, which lets dark windows behind it swallow the text.
+    let box = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), all)
+    bloodscreen.ui.Ui.set_box_type(box, 4)
+    bloodscreen.ui.Ui.set_border_width(box, 0.0)
+    bloodscreen.ui.Ui.set_fill_color(box, bloodscreen.ui.Ui.faded(bloodscreen.ui.Ui.ground_color(bloodscreen.ui.Ui.class(c"NSColor")), 0.8))
+    bloodscreen.ui.Ui.add_subview(view, box)
+    bloodscreen.ui.Ui.release(box)
+    view
+}
+
+priv fn add_display_resolution(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, samples: u64, s: bloodscreen.desk.Shown, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    if samples == 0 {
+        add_resolution(view, panel, s.id, bloodscreen.display.modes(s.id), bloodscreen.display.current(s.id), frame)
+        return
+    }
+    for d in bloodscreen.demo.displays(samples) {
+        if d.id == s.id {
+            let only = bloodscreen.demo.mode(d)
+            add_resolution(view, panel, s.id, [only], .Some(only), frame)
+        }
+    }
+}
+
+/// The level sliders of one display from `top` down; returns where they end.
+priv fn add_levels(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, s: bloodscreen.desk.Shown, top: f64, width: f64) -> f64 needs { bloodscreen.ui.Ui } {
+    let y = top
+    for r in s.levels {
+        y = y - ROW
+        add_level(view, panel, s.id, r, y, width)
+    }
+    if s.levels.is_empty() {
+        y = y - ROW
+        let _ = add_label(view, "Brightness can't be changed on this display", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.0), bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: PAD, y: y + 6.0, w: width - 2.0 * PAD, h: 18.0 })
+    }
+    y
+}
+
+priv fn level_rows(s: bloodscreen.desk.Shown) -> f64 { std.num.max(s.levels.len(), 1).to_f64() * ROW }
+
+priv fn heading(view: bloodscreen.ui.Obj, name: str, y: f64, width: f64) needs { bloodscreen.ui.Ui } {
+    let _ = add_label(view, name, bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 15.0, 0.3), bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: PAD, y, w: width, h: 22.0 })
+}
+
+/// The displays drawn as they stand on the desk, and the controls of the picked one.
+priv fn desk_view(panel: bloodscreen.ui.Obj, samples: u64, shown: Vec<bloodscreen.desk.Shown>, chosen: u64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let bounds: Vec<bloodscreen.stage.Rect> = []
+    for s in shown { bounds.push(s.bounds) }
+    let many = shown.len() > 2
+    let width = if many { WIDE } else { NARROW }
+    let layout = bloodscreen.stage.arrange(bounds, width - 2.0 * PAD + bloodscreen.stage.GAP, if many { TALL_STAGE } else { STAGE_HEIGHT })
+    let height = PAD + layout.height + 46.0 + level_rows(shown[chosen]) + ROW + FOOTER
+    let view = ground(width, height)
+    let floor = height - PAD - layout.height
+    for i in 0..layout.screens.len() {
+        let r = layout.screens[i]
+        add_screen(view, panel, shown[i], bloodscreen.stage.Rect { x: r.x + PAD - bloodscreen.stage.GAP / 2.0, y: r.y + floor, w: r.w, h: r.h }, i == chosen, false)
+    }
+    heading(view, shown[chosen].name, floor - 38.0, width - 2.0 * PAD)
+    let y = add_levels(view, panel, shown[chosen], floor - 46.0, width) - ROW
+    let _ = add_label(view, "Resolution", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.0), bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: PAD, y: y + 6.0, w: 84.0, h: 18.0 })
+    add_display_resolution(view, panel, samples, shown[chosen], bloodscreen.stage.Rect { x: 100.0, y: y + 2.0, w: width - PAD - 100.0, h: 26.0 })
+    view
+}
+
+/// A small slider behind a symbol, for the settings that matter less often.
+priv fn add_small_level(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, id: u32, r: bloodscreen.desk.Reading, x: f64, y: f64) needs { bloodscreen.ui.Ui } {
+    let name = bloodscreen.ui.text(control_name(r.control))
+    let symbol = bloodscreen.ui.text(if r.control == .Volume { "speaker.wave.2.fill" } else { "circle.lefthalf.filled" })
+    if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), symbol, name) is .Some(image) {
+        let icon = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), image)
+        bloodscreen.ui.Ui.set_tint(icon, bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")))
+        bloodscreen.ui.Ui.set_hint(icon, name)
+        bloodscreen.ui.Ui.set_frame(icon, bloodscreen.stage.Rect { x, y: y + 6.0, w: 18.0, h: 16.0 })
+        bloodscreen.ui.Ui.add_subview(view, icon)
+    }
+    let slider = bloodscreen.ui.Ui.slider(bloodscreen.ui.Ui.class(c"NSSlider"), r.percent.to_f64(), 0.0, 100.0, panel, bloodscreen.ui.Ui.sel(c"bloodscreenSlide:"))
+    bloodscreen.ui.Ui.set_control_size(slider, 1)
+    bloodscreen.ui.Ui.set_frame(slider, bloodscreen.stage.Rect { x: x + 20.0, y: y + 4.0, w: 64.0, h: 20.0 })
+    bloodscreen.ui.Ui.set_continuous(slider, true)
+    bloodscreen.ui.Ui.set_tag(slider, pack_tag(id, bloodscreen.ddc.code(r.control).to_i32()))
+    bloodscreen.ui.Ui.set_accessibility_label(slider, name)
+    bloodscreen.ui.Ui.set_hint(slider, name)
+    bloodscreen.ui.Ui.add_subview(view, slider)
+    bloodscreen.ui.Ui.release(symbol)
+    bloodscreen.ui.Ui.release(name)
+}
+
+/// Every display as a wide bar that fills with its brightness, and one line of details below it.
+priv fn list_view(panel: bloodscreen.ui.Obj, samples: u64, shown: Vec<bloodscreen.desk.Shown>) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let height = PAD + shown.len().to_f64() * (BAR + DETAILS + LIST_GAP) - LIST_GAP + FOOTER
+    let view = ground(LIST, height)
+    let y = height - PAD
+    for s in shown {
+        y = y - BAR
+        add_screen(view, panel, s, bloodscreen.stage.Rect { x: PAD - 2.0, y, w: LIST - 2.0 * PAD + 4.0, h: BAR }, false, true)
+        y = y - DETAILS
+        add_display_resolution(view, panel, samples, s, bloodscreen.stage.Rect { x: PAD - 4.0, y: y + 2.0, w: 202.0, h: 24.0 })
+        // From the right, so a display without volume leaves no hole at the edge.
+        let x = LIST - PAD - 84.0
+        let n = s.levels.len()
+        for i in 0..n {
+            let r = s.levels[n - 1 - i]
+            if r.control != .Brightness {
+                add_small_level(view, panel, s.id, r, x, y)
+                x = x - 92.0
+            }
+        }
+        y = y - LIST_GAP
+    }
+    view
+}
+
+/// The panel when every connected display is hidden.
+priv fn empty_view() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let view = ground(NARROW, PAD + 50.0 + FOOTER)
+    heading(view, "No displays to show", FOOTER + 26.0, NARROW - 2.0 * PAD)
+    let _ = add_label(view, "Turn on the ones you want here in Settings.", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.0), bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: PAD, y: FOOTER + 6.0, w: NARROW - 2.0 * PAD, h: 18.0 })
+    view
+}
+
+priv fn add_link(view: bloodscreen.ui.Obj, title: str, target: bloodscreen.ui.Obj, action: bloodscreen.ui.Sel, x: f64, w: f64, align: i64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
+    let link = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, target, action)
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_bordered(link, false)
+    bloodscreen.ui.Ui.set_alignment(link, align)
+    bloodscreen.ui.Ui.set_font(link, bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 12.0, 0.0))
+    bloodscreen.ui.Ui.set_tint(link, bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")))
+    bloodscreen.ui.Ui.set_frame(link, bloodscreen.stage.Rect { x, y: 12.0, w, h: 20.0 })
+    bloodscreen.ui.Ui.add_subview(view, link)
+    link
+}
+
+/// Fills the panel for the display `wanted`, or the first one if that is gone.
+priv fn rebuild(panel: bloodscreen.ui.Obj, wanted: u32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
+    let .Some(controller) = bloodscreen.ui.Ui.controller(popover) else { return }
+    let samples = bloodscreen.ui.number(panel, c"demo")
+    let list = bloodscreen.settings.layout() == .List
+    let before: Option<bloodscreen.ui.Obj> = if bloodscreen.ui.number(panel, c"built") == 1 { .Some(bloodscreen.ui.Ui.view(controller)) } else { .None }
+    // The step about contrast and volume needs a display that may have them.
+    let about = if bloodscreen.ui.number(panel, c"tour") > 0 && bloodscreen.tour.current(panel, display_count(panel), monitor_count(panel)) == .Some(.Levels) { monitor_near(panel, wanted) } else { wanted }
+    let shown = bloodscreen.desk.visible(panel, before)
+    let chosen: u64 = 0
+    for i in 0..shown.len() { if shown[i].id == about { chosen = i } }
+    if !shown.is_empty() { bloodscreen.ui.set_number(panel, c"picked", shown[chosen].id.to_u64()) }
+    let view = if shown.is_empty() {
+        bloodscreen.ui.set_number(panel, c"tour", 0)
+        empty_view()
+    } else if list {
+        list_view(panel, samples, shown)
+    } else {
+        desk_view(panel, samples, shown, chosen)
+    }
+    let width = bloodscreen.ui.Ui.bounds(view).w
+    let settings = add_link(view, "Settings", panel, bloodscreen.ui.Ui.sel(c"bloodscreenSettings:"), PAD - 2.0, 80.0, 0)
+    bloodscreen.ui.Ui.set_tag(settings, pack_tag(0, SETTINGS_TAG))
+    let gear = bloodscreen.ui.text("gearshape")
+    let nothing = bloodscreen.ui.text("")
+    if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), gear, nothing) is .Some(image) {
+        bloodscreen.ui.Ui.set_image(settings, image)
+        bloodscreen.ui.Ui.set_image_place(settings, 2)
+    }
+    bloodscreen.ui.Ui.release(gear)
+    bloodscreen.ui.Ui.release(nothing)
+    let _ = add_link(view, "Quit BloodScreen", bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication")), bloodscreen.ui.Ui.sel(c"terminate:"), width - PAD - 110.0, 110.0, 2)
+    let whole = add_tour(panel, view, list, shown.len())
+    // Without this the panel takes after the menu bar, which can be dark while the app is light.
+    bloodscreen.ui.Ui.set_appearance(popover, bloodscreen.ui.Ui.look(bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))))
+    bloodscreen.ui.Ui.set_view(controller, whole)
+    bloodscreen.ui.Ui.set_content_size(popover, bloodscreen.ui.Point { x: width, y: bloodscreen.ui.Ui.bounds(whole).h })
+    bloodscreen.ui.set_number(panel, c"built", 1)
+    bloodscreen.ui.Ui.release(whole)
+    focus_picked(panel)
+}
+
+/// Puts the current step of the tour above the panel's content, which it takes over from the caller.
+priv fn add_tour(panel: bloodscreen.ui.Obj, content: bloodscreen.ui.Obj, list: bool, displays: u64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let now = bloodscreen.ui.number(panel, c"tour")
+    if now == 0 { return content }
+    let steps = bloodscreen.tour.running(panel, displays, monitor_count(panel))
+    if now > steps.len() {
+        bloodscreen.ui.set_number(panel, c"tour", 0)
+        return content
+    }
+    let step = steps[now - 1]
+    mark(panel, content, step)
+    let b = bloodscreen.ui.Ui.bounds(content)
+    let whole = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: b.w, h: b.h + STRIP })
+    bloodscreen.ui.Ui.add_subview(whole, content)
+    bloodscreen.ui.Ui.release(content)
+    let colors = bloodscreen.ui.Ui.class(c"NSColor")
+    // Reaches past the top edge, so the popover's arrow side has no light gap.
+    let strip = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: 0.0, y: b.h, w: b.w, h: STRIP + 20.0 })
+    bloodscreen.ui.Ui.set_box_type(strip, 4)
+    bloodscreen.ui.Ui.set_border_width(strip, 0.0)
+    bloodscreen.ui.Ui.set_fill_color(strip, bloodscreen.ui.Ui.rgb(colors, 0.114, 0.043, 0.063, 1.0))
+    bloodscreen.ui.Ui.add_subview(whole, strip)
+    bloodscreen.ui.Ui.release(strip)
+    let white = bloodscreen.ui.Ui.rgb(colors, 1.0, 1.0, 1.0, 1.0)
+    let said = bloodscreen.ui.text(bloodscreen.tour.words(step, list))
+    let label = bloodscreen.ui.Ui.wrapping_label(bloodscreen.ui.Ui.class(c"NSTextField"), said)
+    bloodscreen.ui.Ui.release(said)
+    bloodscreen.ui.Ui.set_font(label, bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.0))
+    bloodscreen.ui.Ui.set_text_color(label, white)
+    bloodscreen.ui.Ui.set_frame(label, bloodscreen.stage.Rect { x: PAD, y: if step == .Layouts { b.h + 34.0 } else { b.h + 12.0 }, w: b.w - 2.0 * PAD - 76.0, h: if step == .Layouts { 18.0 } else { 36.0 } })
+    bloodscreen.ui.Ui.add_subview(whole, label)
+    // How far the tour is, filling like everything else here.
+    let progress = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: 0.0, y: b.h, w: b.w * now.to_f64() / steps.len().to_f64(), h: 3.0 })
+    bloodscreen.ui.Ui.set_box_type(progress, 4)
+    bloodscreen.ui.Ui.set_border_width(progress, 0.0)
+    bloodscreen.ui.Ui.set_fill_color(progress, red())
+    bloodscreen.ui.Ui.add_subview(whole, progress)
+    bloodscreen.ui.Ui.release(progress)
+    if now < steps.len() {
+        let skip_title = bloodscreen.ui.text("Skip tour")
+        let skip = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), skip_title, panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourSkip:"))
+        bloodscreen.ui.Ui.release(skip_title)
+        bloodscreen.ui.Ui.set_bordered(skip, false)
+        bloodscreen.ui.Ui.set_alignment(skip, 2)
+        bloodscreen.ui.Ui.set_font(skip, bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 11.0, 0.0))
+        bloodscreen.ui.Ui.set_tint(skip, bloodscreen.ui.Ui.rgb(colors, 1.0, 1.0, 1.0, 0.7))
+        bloodscreen.ui.Ui.set_frame(skip, bloodscreen.stage.Rect { x: b.w - PAD - 62.0, y: b.h + 34.0, w: 62.0, h: 18.0 })
+        bloodscreen.ui.Ui.add_subview(whole, skip)
+    }
+    let t = bloodscreen.ui.text(if now == steps.len() { "Done" } else { "Next" })
+    let next = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourNext:"))
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_bordered(next, false)
+    bloodscreen.ui.Ui.set_font(next, bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.3))
+    bloodscreen.ui.Ui.set_tint(next, white)
+    bloodscreen.ui.Ui.set_alignment(next, 2)
+    let position = bloodscreen.ui.text("Step $now of ${steps.len()}")
+    bloodscreen.ui.Ui.set_hint(next, position)
+    bloodscreen.ui.Ui.release(position)
+    bloodscreen.ui.Ui.set_frame(next, bloodscreen.stage.Rect { x: b.w - PAD - 46.0, y: b.h + 12.0, w: 46.0, h: 20.0 })
+    bloodscreen.ui.Ui.add_subview(whole, next)
+    if step == .Layouts {
+        let other = bloodscreen.ui.text(if list { "Show the desk" } else { "Show the list" })
+        let swap = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), other, panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourLayout:"))
+        bloodscreen.ui.Ui.release(other)
+        let arrows = bloodscreen.ui.text("arrow.left.arrow.right")
+        let nothing = bloodscreen.ui.text("")
+        if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), arrows, nothing) is .Some(image) {
+            bloodscreen.ui.Ui.set_image(swap, image)
+            bloodscreen.ui.Ui.set_image_place(swap, 2)
+        }
+        bloodscreen.ui.Ui.release(arrows)
+        bloodscreen.ui.Ui.release(nothing)
+        bloodscreen.ui.Ui.set_bordered(swap, false)
+        bloodscreen.ui.Ui.set_alignment(swap, 0)
+        bloodscreen.ui.Ui.set_font(swap, bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.3))
+        bloodscreen.ui.Ui.set_tint(swap, white)
+        bloodscreen.ui.Ui.set_frame(swap, bloodscreen.stage.Rect { x: PAD - 2.0, y: b.h + 11.0, w: 136.0, h: 20.0 })
+        bloodscreen.ui.Ui.add_subview(whole, swap)
+    }
+    whole
+}
+
+/// Outlines what a step is about. The outline lies below the controls, so they stay usable.
+priv fn mark(panel: bloodscreen.ui.Obj, content: bloodscreen.ui.Obj, step: bloodscreen.tour.Step) needs { bloodscreen.ui.Ui } {
+    let id = bloodscreen.ui.number(panel, c"picked").to_u32()
+    let tags: Vec<i64> = match step {
+        .Levels => [pack_tag(id, 18), pack_tag(id, 98)]
+        .Resolution => [pack_tag(id, RESOLUTION_TAG)]
+        .Settings => [pack_tag(0, SETTINGS_TAG)]
+        _ => []
+    }
+    for tag in tags {
+        let .Some(view) = bloodscreen.ui.Ui.view_with_tag(content, tag) else { continue }
+        let f = bloodscreen.ui.Ui.frame(view)
+        let ring = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: f.x - 5.0, y: f.y - 2.0, w: f.w + 10.0, h: f.h + 4.0 })
+        bloodscreen.ui.Ui.set_box_type(ring, 4)
+        bloodscreen.ui.Ui.set_border_width(ring, 2.0)
+        bloodscreen.ui.Ui.set_border_color(ring, red())
+        bloodscreen.ui.Ui.set_corner_radius(ring, 8.0)
+        bloodscreen.ui.Ui.set_fill_color(ring, bloodscreen.ui.Ui.clear_color(bloodscreen.ui.Ui.class(c"NSColor")))
+        bloodscreen.ui.Ui.add_below(content, ring, -1, view)
+        bloodscreen.ui.Ui.release(ring)
+    }
+}
+
+/// Ids of the displays in the panel that are not built in.
+priv fn monitors(panel: bloodscreen.ui.Obj) -> Vec<u32> needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let out: Vec<u32> = []
+    for s in bloodscreen.desk.visible(panel, .None) { if !s.builtin { out.push(s.id) } }
+    out
+}
+
+priv fn monitor_count(panel: bloodscreen.ui.Obj) -> u64 needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { monitors(panel).len() }
+
+/// `wanted` if it is a monitor, else the first monitor there is.
+priv fn monitor_near(panel: bloodscreen.ui.Obj, wanted: u32) -> u32 needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let all = monitors(panel)
+    for id in all { if id == wanted { return wanted } }
+    if all.is_empty() { wanted } else { all[0] }
+}
+
+/// Draws the panel anew for the display it shows now.
+pub fn refresh(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { rebuild(panel, bloodscreen.ui.number(panel, c"picked").to_u32()) }
+
+/// How many displays the panel shows.
+priv fn display_count(panel: bloodscreen.ui.Obj) -> u64 needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    bloodscreen.desk.visible(panel, .None).len()
+}
+
+/// Keyboard focus starts on the picked screen; otherwise another one would look selected.
+priv fn focus_picked(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
+    let .Some(controller) = bloodscreen.ui.Ui.controller(popover) else { return }
+    let view = bloodscreen.ui.Ui.view(controller)
+    if bloodscreen.ui.Ui.window(view) is .Some(window) {
+        if bloodscreen.ui.Ui.view_with_tag(view, pack_tag(bloodscreen.ui.number(panel, c"picked").to_u32(), SCREEN_TAG)) is .Some(screen) {
+            if bloodscreen.ui.number(screen, c"bar") == 0 {
+                let _ = bloodscreen.ui.Ui.focus(window, screen)
+                return
+            }
+        }
+        // The list has no picked display, so nothing is marked until the user presses Tab.
+        let _ = bloodscreen.ui.Ui.focus(window, window)
+    }
+}
+
+/// Shows `percent` on the drawn screen, the slider and its number without asking the display.
+priv fn show_level(content: bloodscreen.ui.Obj, id: u32, code: i32, percent: u64) needs { bloodscreen.ui.Ui } {
+    if code == 16 {
+        if bloodscreen.ui.Ui.view_with_tag(content, pack_tag(id, SCREEN_TAG)) is .Some(screen) {
+            bloodscreen.ui.set_number(screen, c"level", percent)
+            let spoken = bloodscreen.ui.text("$percent%")
+            bloodscreen.ui.Ui.set_accessibility_value(screen, spoken)
+            bloodscreen.ui.Ui.release(spoken)
+            bloodscreen.ui.Ui.set_needs_display(screen, true)
+        }
+    }
+    if bloodscreen.ui.Ui.view_with_tag(content, pack_tag(id, code)) is .Some(slider) { bloodscreen.ui.Ui.set_double_value(slider, percent.to_f64()) }
+    if bloodscreen.ui.Ui.view_with_tag(content, pack_tag(id, code + VALUE_TAG)) is .Some(value) {
+        let t = bloodscreen.ui.text("$percent%")
+        bloodscreen.ui.Ui.set_text(value, t)
+        bloodscreen.ui.Ui.release(t)
+    }
+}
+
+// ---- The drawn screen ----
+
+/// The filled part of a screen: from the bottom up, or from the left in a bar. Its surface curves
+/// like a liquid's, and is flat when the screen is full.
+priv fn fluid(b: bloodscreen.stage.Rect, inner: bloodscreen.stage.Rect, level: u64, bar: bool) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let path = bloodscreen.ui.Ui.path(bloodscreen.ui.Ui.class(c"NSBezierPath"))
+    let swell = if level >= 97 { 0.0 } else { 5.0 }
+    let share = level.to_f64() / 100.0
+    bloodscreen.ui.Ui.move_to(path, bloodscreen.ui.Point { x: 0.0, y: 0.0 })
+    if bar {
+        let edge = inner.x + inner.w * share
+        let third = b.h / 3.0
+        bloodscreen.ui.Ui.line_to(path, bloodscreen.ui.Point { x: edge, y: 0.0 })
+        bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x: edge, y: b.h }, bloodscreen.ui.Point { x: edge + swell, y: third }, bloodscreen.ui.Point { x: edge - swell, y: third * 2.0 })
+        bloodscreen.ui.Ui.line_to(path, bloodscreen.ui.Point { x: 0.0, y: b.h })
+    } else {
+        let top = inner.y + inner.h * share
+        let third = b.w / 3.0
+        bloodscreen.ui.Ui.line_to(path, bloodscreen.ui.Point { x: 0.0, y: top })
+        bloodscreen.ui.Ui.curve_to(path, bloodscreen.ui.Point { x: b.w, y: top }, bloodscreen.ui.Point { x: third, y: top + swell }, bloodscreen.ui.Point { x: third * 2.0, y: top - swell })
+        bloodscreen.ui.Ui.line_to(path, bloodscreen.ui.Point { x: b.w, y: 0.0 })
+    }
+    bloodscreen.ui.Ui.close_path(path)
+    path
+}
+
+@c_fn("bloodscreen_screen_draw")
+pub fn screen_draw(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) {
+    provide { bloodscreen.ui.Ui } {
+        let b = bloodscreen.ui.Ui.bounds(this)
+        let level = bloodscreen.ui.number(this, c"level")
+        let picked = bloodscreen.ui.number(this, c"picked") == 1
+        let bar = bloodscreen.ui.number(this, c"bar") == 1
+        let colors = bloodscreen.ui.Ui.class(c"NSColor")
+        let paths = bloodscreen.ui.Ui.class(c"NSBezierPath")
+        let states = bloodscreen.ui.Ui.class(c"NSGraphicsContext")
+        let round = if bar { 9.0 } else { 5.0 }
+        let inner = bloodscreen.stage.Rect { x: 3.0, y: 3.0, w: b.w - 6.0, h: b.h - 6.0 }
+        let glass = bloodscreen.ui.Ui.rounded(paths, inner, round, round)
+        bloodscreen.ui.Ui.use_color(bloodscreen.ui.Ui.rgb(colors, 0.114, 0.043, 0.063, 1.0))
+        bloodscreen.ui.Ui.fill(glass)
+        if level != NO_LEVEL && level > 0 {
+            bloodscreen.ui.Ui.save_state(states)
+            bloodscreen.ui.Ui.clip(glass)
+            let gradient = bloodscreen.ui.Ui.init_gradient(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSGradient")), bloodscreen.ui.Ui.rgb(colors, 0.557, 0.043, 0.133, 1.0), red())
+            bloodscreen.ui.Ui.draw_gradient(gradient, fluid(b, inner, level, bar), if bar { 0.0 } else { 90.0 })
+            bloodscreen.ui.Ui.release(gradient)
+            bloodscreen.ui.Ui.restore_state(states)
+        }
+        let edge = bloodscreen.ui.Ui.rounded(paths, bloodscreen.stage.Rect { x: 1.0, y: 1.0, w: b.w - 2.0, h: b.h - 2.0 }, round + 2.0, round + 2.0)
+        bloodscreen.ui.Ui.set_line_width(edge, if picked { 2.0 } else { 1.0 })
+        bloodscreen.ui.Ui.use_color(if picked { bloodscreen.ui.Ui.label_color(colors) } else { bloodscreen.ui.Ui.tertiary_color(colors) })
+        bloodscreen.ui.Ui.stroke(edge)
+        if b.w < 40.0 || b.h < 26.0 { return }
+        let room = b.w - 18.0
+        if bar {
+            let y = b.h / 2.0 - 9.0
+            if bloodscreen.ui.Ui.hint(this) is .Some(name) { draw_words(name, 13.0, 0.3, bloodscreen.stage.Rect { x: 14.0, y, w: b.w - 90.0, h: 18.0 }, 0) }
+            if level != NO_LEVEL { write_on_screen("$level%", 13.0, 0.3, bloodscreen.stage.Rect { x: b.w - 74.0, y, w: 60.0, h: 18.0 }, 2) }
+            return
+        }
+        if level != NO_LEVEL { write_on_screen("$level%", 13.0, 0.3, bloodscreen.stage.Rect { x: 10.0, y: 7.0, w: room, h: 17.0 }, 0) }
+        if b.h > 40.0 || level == NO_LEVEL {
+            if bloodscreen.ui.Ui.hint(this) is .Some(name) {
+                draw_words(name, 11.0, 0.0, bloodscreen.stage.Rect { x: 10.0, y: if level == NO_LEVEL { 8.0 } else { 23.0 }, w: room, h: 15.0 }, 0)
+            }
+        }
+    }
+}
+
+priv fn write_on_screen(s: str, size: f64, weight: f64, frame: bloodscreen.stage.Rect, align: i64) needs { bloodscreen.ui.Ui } {
+    let words = bloodscreen.ui.text(s)
+    draw_words(words, size, weight, frame, align)
+    bloodscreen.ui.Ui.release(words)
+}
+
+/// White text that ends in "…" where the screen is too narrow for it.
+priv fn draw_words(words: bloodscreen.ui.Obj, size: f64, weight: f64, frame: bloodscreen.stage.Rect, align: i64) needs { bloodscreen.ui.Ui } {
+    let font_key = bloodscreen.ui.text("NSFont")
+    let color_key = bloodscreen.ui.text("NSColor")
+    let style_key = bloodscreen.ui.text("NSParagraphStyle")
+    let style = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableParagraphStyle"))
+    bloodscreen.ui.Ui.set_line_break(style, 4)
+    bloodscreen.ui.Ui.set_alignment(style, align)
+    let look = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary"))
+    bloodscreen.ui.Ui.put(look, bloodscreen.ui.Ui.digits(bloodscreen.ui.Ui.class(c"NSFont"), size, weight), font_key)
+    bloodscreen.ui.Ui.put(look, bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 1.0, 1.0, 1.0, 1.0), color_key)
+    bloodscreen.ui.Ui.put(look, style, style_key)
+    bloodscreen.ui.Ui.draw_text(words, frame, look)
+    for o in [font_key, color_key, style_key, style, look] { bloodscreen.ui.Ui.release(o) }
+}
+
+@c_fn("bloodscreen_screen_focus")
+pub fn screen_focus(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) {
+    provide { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.fill(bloodscreen.ui.Ui.rounded(bloodscreen.ui.Ui.class(c"NSBezierPath"), bloodscreen.ui.Ui.bounds(this), 8.0, 8.0)) }
+}
+
+@c_fn("bloodscreen_screen_bounds")
+pub fn screen_bounds(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> bloodscreen.stage.Rect {
+    provide { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.bounds(this) }
+}
+
+@c_fn("bloodscreen_screen_tag")
+pub fn screen_tag(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
+    provide { bloodscreen.ui.Ui } { pack_tag(bloodscreen.ui.number(this, c"display").to_u32(), SCREEN_TAG) }
+}
+
+@c_fn("bloodscreen_yes")
+pub fn yes(_this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 { 1 }
+
+/// Where the pointer is along the direction a screen fills: across a bar, else up.
+priv fn along(this: bloodscreen.ui.Obj, event: bloodscreen.ui.Obj) -> f64 needs { bloodscreen.ui.Ui } {
+    let p = bloodscreen.ui.Ui.event_place(event)
+    std.num.max(if bloodscreen.ui.number(this, c"bar") == 1 { p.x } else { p.y }, 0.0)
+}
+
+@c_fn("bloodscreen_screen_down")
+pub fn screen_down(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui } {
+        bloodscreen.ui.set_number(this, c"start_level", bloodscreen.ui.number(this, c"level"))
+        bloodscreen.ui.set_number(this, c"start_at", along(this, event).to_u64())
+        bloodscreen.ui.set_number(this, c"moved", 0)
+    }
+}
+
+/// Draws a new brightness, and sets it at once where the display can keep up.
+priv fn preview(this: bloodscreen.ui.Obj, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let id = bloodscreen.ui.number(this, c"display").to_u32()
+    if bloodscreen.ui.Ui.superview(this) is .Some(content) { show_level(content, id, 16, percent) }
+    if bloodscreen.backlight.read(id) is .Some(_) { let _ = bloodscreen.backlight.write(id, percent) }
+}
+
+@c_fn("bloodscreen_screen_dragged")
+pub fn screen_dragged(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let start = bloodscreen.ui.number(this, c"start_level")
+        if start == NO_LEVEL { return }
+        let moved = along(this, event) - bloodscreen.ui.number(this, c"start_at").to_f64()
+        // A click with a slight slip is still a click.
+        if bloodscreen.ui.number(this, c"moved") == 0 && moved < 3.0 && moved > -3.0 { return }
+        bloodscreen.ui.set_number(this, c"moved", 1)
+        let b = bloodscreen.ui.Ui.bounds(this)
+        preview(this, bloodscreen.stage.dragged(start, moved, if bloodscreen.ui.number(this, c"bar") == 1 { b.w } else { b.h }))
+    }
+}
+
+/// Shows the controls of this display. Bars show theirs already.
+priv fn pick(this: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if bloodscreen.ui.number(this, c"picked") == 1 || bloodscreen.ui.number(this, c"bar") == 1 { return }
+    let .Some(panel) = bloodscreen.ui.object(this, c"panel") else { return }
+    let _ = bloodscreen.tour.tried(panel, .Pick, display_count(panel))
+    rebuild(panel, bloodscreen.ui.number(this, c"display").to_u32())
+}
+
+@c_fn("bloodscreen_screen_up")
+pub fn screen_up(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        if bloodscreen.ui.number(this, c"level") != NO_LEVEL {
+            let moved = bloodscreen.ui.number(this, c"moved") == 1
+            // Clicking into a bar sets it there, as on any slider.
+            if !moved && bloodscreen.ui.number(this, c"bar") == 1 {
+                preview(this, bloodscreen.stage.dragged(0, along(this, event) - bloodscreen.ui.Ui.frame(this).x, bloodscreen.ui.Ui.bounds(this).w))
+                moved = true
+            }
+            if moved {
+                if bloodscreen.ui.object(this, c"panel") is .Some(panel) {
+                    apply(panel, bloodscreen.ui.number(this, c"display").to_u32(), .Brightness, bloodscreen.ui.number(this, c"level"))
+                    if bloodscreen.tour.tried(panel, .Brightness, display_count(panel)) {
+                        // The next step asks for a click on another display, so this one stays picked.
+                        refresh(panel)
+                        return
+                    }
+                }
+            }
+        }
+        pick(this)
+    }
+}
+
+/// Changes the brightness by `step` percent, for the keyboard and VoiceOver.
+priv fn nudge(this: bloodscreen.ui.Obj, step: f64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let level = bloodscreen.ui.number(this, c"level")
+    if level == NO_LEVEL { return }
+    let next = bloodscreen.stage.dragged(level, step, 100.0)
+    preview(this, next)
+    if bloodscreen.ui.object(this, c"panel") is .Some(panel) { apply(panel, bloodscreen.ui.number(this, c"display").to_u32(), .Brightness, next) }
+}
+
+/// Arrow keys change the brightness; Space and Return pick the focused screen; others, like Tab
+/// and Escape, go on to the window.
+@c_fn("bloodscreen_screen_key")
+pub fn screen_key(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        match bloodscreen.ui.Ui.key_code(event) {
+            123 | 125 => nudge(this, -5.0)
+            124 | 126 => nudge(this, 5.0)
+            36 | 49 => pick(this)
+            _ => if bloodscreen.ui.Ui.next_responder(this) is .Some(next) { bloodscreen.ui.Ui.pass_key(next, event) }
+        }
+    }
+}
+
+@c_fn("bloodscreen_screen_press")
+pub fn screen_press(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { pick(this) }
+    1
+}
+
+@c_fn("bloodscreen_screen_more")
+pub fn screen_more(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { nudge(this, 5.0) }
+    1
+}
+
+@c_fn("bloodscreen_screen_less")
+pub fn screen_less(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { nudge(this, -5.0) }
+    1
+}
+
+// ---- The controls ----
+
+@c_fn("bloodscreen_slider_moved")
+pub fn slider_moved(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, slider: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let tag = bloodscreen.ui.Ui.tag(slider)
+        let id = tag_display(tag)
+        let .Some(c) = control_of(tag_value(tag)) else { return }
+        let percent = (bloodscreen.ui.Ui.double_value(slider) + 0.5).to_u64()
+        if bloodscreen.ui.Ui.superview(slider) is .Some(content) { show_level(content, id, tag_value(tag), percent) }
+        // A monitor takes too long to follow every step of a drag, so it gets the final value.
+        let dragging = if bloodscreen.ui.Ui.current_event(bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))) is .Some(e) {
+            let kind = bloodscreen.ui.Ui.event_type(e)
+            kind == 1 || kind == 6
+        } else {
+            false
+        }
+        let instant = c == .Brightness && bloodscreen.backlight.read(id) is .Some(_)
+        if !dragging || instant { apply(this, id, c, percent) }
+    }
+}
+
+/// Shows a message that leaves by itself after a while.
+pub fn inform(message: std.ffi.CStr) needs { bloodscreen.native.Cf } {
+    let title = bloodscreen.native.Cf.string(0, message, bloodscreen.native.UTF8)
+    let response: u64 = 0
+    let _ = bloodscreen.native.Cf.ask(CONFIRM_SECONDS, 0, 0, 0, 0, title, 0, 0, 0, 0, mut response)
+    bloodscreen.native.Cf.release(title)
+}
+
+/// Seconds to confirm a new resolution before the old one returns.
+priv const CONFIRM_SECONDS: f64 = 15.0
+
+/// False on "Go back", on a timeout, and when the question cannot be shown.
+priv fn keep_mode() -> bool needs { bloodscreen.native.Cf } {
+    let title = bloodscreen.native.Cf.string(0, c"Keep this resolution?", bloodscreen.native.UTF8)
+    let body = bloodscreen.native.Cf.string(0, c"The previous one returns in 15 seconds.", bloodscreen.native.UTF8)
+    let keep = bloodscreen.native.Cf.string(0, c"Keep", bloodscreen.native.UTF8)
+    let back = bloodscreen.native.Cf.string(0, c"Go back", bloodscreen.native.UTF8)
+    let response: u64 = 3
+    let rc = bloodscreen.native.Cf.ask(CONFIRM_SECONDS, 0, 0, 0, 0, title, body, keep, back, 0, mut response)
+    for s in [title, body, keep, back] { bloodscreen.native.Cf.release(s) }
+    rc == 0 && (response & 3) == 0
+}
+
+@c_fn("bloodscreen_mode_picked")
+pub fn mode_picked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, item: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let tag = bloodscreen.ui.Ui.tag(item)
+        let id = tag_display(tag)
+        let .Some(before) = bloodscreen.display.current(id) else { return }
+        if before.id == tag_value(tag) { return }
+        if (try bloodscreen.display.switch_to(id, tag_value(tag), .UntilLogout)) is .Err(_) {
+            inform(c"This resolution couldn't be used.")
+        } else if !keep_mode() {
+            if (try bloodscreen.display.switch_to(id, before.id, .UntilLogout)) is .Err(_) {
+                inform(c"The previous resolution couldn't be restored.")
+            }
+        } else if (try bloodscreen.display.switch_to(id, tag_value(tag), .ForGood)) is .Err(_) {
+            inform(c"This resolution lasts only until you log out.")
+        }
+        rebuild(this, id)
+    }
+}
+
+/// Opens the panel below the icon.
+pub fn open_panel(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
+    let .Some(button) = bloodscreen.ui.object(panel, c"button") else { return }
+    rebuild(panel, bloodscreen.ui.number(panel, c"picked").to_u32())
+    bloodscreen.ui.Ui.activate(bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication")), true)
+    bloodscreen.ui.Ui.show(popover, bloodscreen.ui.Ui.bounds(button), button, 1)
+    if bloodscreen.ui.number(panel, c"demo") == 0 { bloodscreen.levels.refresh(panel) }
+    focus_picked(panel)
+}
+
+/// A display came, went or changed its resolution.
+@c_fn("bloodscreen_screens_changed")
+pub fn screens_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _note: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        if bloodscreen.ui.number(this, c"demo") > 0 { return }
+        bloodscreen.levels.refresh(this)
+        if bloodscreen.ui.object(this, c"popover") is .Some(popover) { if bloodscreen.ui.Ui.is_shown(popover) { refresh(this) } }
+    }
+}
+
+@c_fn("bloodscreen_toggle")
+pub fn toggle(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, button: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let .Some(popover) = bloodscreen.ui.object(this, c"popover") else { return }
+        if bloodscreen.ui.Ui.is_shown(popover) { bloodscreen.ui.Ui.close(popover, button) } else { open_panel(this) }
+    }
+}
+
+priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks } {
+    let panel = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSObject"), c"BloodScreenPanel", 0)
+    bloodscreen.ui.add_number_field(panel, c"popover")
+    bloodscreen.ui.add_number_field(panel, c"picked")
+    for name in [c"demo", c"built", c"button", c"window"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenToggle:"), Callbacks.toggle(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenSlide:"), Callbacks.slide(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenMode:"), Callbacks.mode(), c"v@:@")
+    bloodscreen.settings.add_methods(panel)
+    bloodscreen.levels.add_methods(panel)
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationDidChangeScreenParameters:"), Callbacks.screens(), c"v@:@")
+    bloodscreen.pour.add_methods(panel)
+    bloodscreen.tour.add_methods(panel)
+    bloodscreen.pour.define_class()
+    bloodscreen.ui.Ui.register_class(panel)
+
+    let screen = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSView"), c"BloodScreenDisplay", 0)
+    for name in [c"display", c"level", c"picked", c"panel", c"start_level", c"start_at", c"moved", c"bar"] {
+        bloodscreen.ui.add_number_field(screen, name)
+    }
+    let _ = bloodscreen.ui.Ui.on_event(screen, bloodscreen.ui.Ui.sel(c"mouseDown:"), Callbacks.down(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(screen, bloodscreen.ui.Ui.sel(c"mouseDragged:"), Callbacks.dragged(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(screen, bloodscreen.ui.Ui.sel(c"mouseUp:"), Callbacks.up(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(screen, bloodscreen.ui.Ui.sel(c"keyDown:"), Callbacks.key(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_call(screen, bloodscreen.ui.Ui.sel(c"drawRect:"), Callbacks.draw(), c"v@:{CGRect={CGPoint=dd}{CGSize=dd}}")
+    let _ = bloodscreen.ui.Ui.on_call(screen, bloodscreen.ui.Ui.sel(c"drawFocusRingMask"), Callbacks.focus(), c"v@:")
+    let _ = bloodscreen.ui.Ui.on_bounds(screen, bloodscreen.ui.Ui.sel(c"focusRingMaskBounds"), Callbacks.focus_bounds(), c"{CGRect={CGPoint=dd}{CGSize=dd}}@:")
+    let _ = bloodscreen.ui.Ui.on_ask(screen, bloodscreen.ui.Ui.sel(c"tag"), Callbacks.tag(), c"q@:")
+    let _ = bloodscreen.ui.Ui.on_ask(screen, bloodscreen.ui.Ui.sel(c"acceptsFirstResponder"), Callbacks.yes(), c"B@:")
+    let _ = bloodscreen.ui.Ui.on_ask(screen, bloodscreen.ui.Ui.sel(c"accessibilityPerformPress"), Callbacks.press(), c"B@:")
+    let _ = bloodscreen.ui.Ui.on_ask(screen, bloodscreen.ui.Ui.sel(c"accessibilityPerformIncrement"), Callbacks.more(), c"B@:")
+    let _ = bloodscreen.ui.Ui.on_ask(screen, bloodscreen.ui.Ui.sel(c"accessibilityPerformDecrement"), Callbacks.less(), c"B@:")
+    bloodscreen.ui.Ui.register_class(screen)
+}
+
+/// How to start: normally, or for a look at something that is otherwise hard to see.
+@derive(Copy, Eq, Show)
+pub struct Launch {
+    /// Shows this many made-up displays instead of the connected ones; 0 for the real ones.
+    pub samples: u64 = 0
+    /// Plays the first launch again.
+    pub welcome: bool = false
+    /// Uses the dark appearance whatever the system's is.
+    pub dark: bool = false
+}
+
+/// Shows the icon and runs until the user quits.
+pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks } {
+    let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
+    let _ = bloodscreen.ui.Ui.set_activation_policy(app, 1)
+    define_classes()
+    if how.dark {
+        let name = bloodscreen.ui.text("NSAppearanceNameDarkAqua")
+        if bloodscreen.ui.Ui.appearance(bloodscreen.ui.Ui.class(c"NSAppearance"), name) is .Some(look) { bloodscreen.ui.Ui.set_appearance(app, look) }
+        bloodscreen.ui.Ui.release(name)
+    }
+    let panel = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"BloodScreenPanel"))
+    let popover = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSPopover"))
+    let controller = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSViewController"))
+    bloodscreen.ui.Ui.set_controller(popover, controller)
+    bloodscreen.ui.Ui.set_behavior(popover, 1)
+    bloodscreen.ui.set_object(panel, c"popover", popover)
+    bloodscreen.ui.set_number(panel, c"demo", how.samples)
+    let item = bloodscreen.ui.Ui.retain(bloodscreen.ui.Ui.status_item(bloodscreen.ui.Ui.system_status_bar(bloodscreen.ui.Ui.class(c"NSStatusBar")), -1.0))
+    let own = bloodscreen.ui.text("MenuIcon")
+    let symbol = bloodscreen.ui.text("display")
+    let label = bloodscreen.ui.text("BloodScreen")
+    if bloodscreen.ui.Ui.button(item) is .Some(b) {
+        bloodscreen.ui.set_object(panel, c"button", b)
+        bloodscreen.ui.Ui.set_accessibility_label(b, label)
+        bloodscreen.ui.Ui.set_target(b, panel)
+        bloodscreen.ui.Ui.set_action(b, bloodscreen.ui.Ui.sel(c"bloodscreenToggle:"))
+        // On press, not release: by then the panel has closed itself and the click would reopen it.
+        let _ = bloodscreen.ui.Ui.act_on(b, 2)
+        // Started outside the app bundle there is no picture of ours, so a system one stands in.
+        if bloodscreen.ui.Ui.image_named(bloodscreen.ui.Ui.class(c"NSImage"), own) is .Some(image) {
+            bloodscreen.ui.Ui.set_template(image, true)
+            bloodscreen.ui.Ui.set_image(b, image)
+        } else if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), symbol, label) is .Some(image) {
+            bloodscreen.ui.Ui.set_image(b, image)
+        }
+    }
+    for s in [own, symbol, label] { bloodscreen.ui.Ui.release(s) }
+    bloodscreen.ui.Ui.set_delegate(app, panel)
+    bloodscreen.levels.start(panel)
+    if how.samples == 0 { bloodscreen.levels.refresh(panel) }
+    // Made-up displays are for looking at the panel and leave a real first launch untouched.
+    if how.welcome || (how.samples == 0 && !bloodscreen.settings.welcomed()) { bloodscreen.pour.start(panel) }
+    bloodscreen.ui.Ui.run(app)
+}

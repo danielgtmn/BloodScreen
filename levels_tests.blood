@@ -1,0 +1,6 @@
+namespace bloodscreen.levels
+
+test "a note survives its trip between threads" (seed: u64, display: u32, code: u8, value: u16, change: bool) {
+    let n = Note { display, code, value, change }
+    assert unpack(pack(n)) == n
+}
