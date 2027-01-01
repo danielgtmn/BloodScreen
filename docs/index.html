@@ -14,6 +14,8 @@
   .screen h1 { position: absolute; left: 1.5rem; bottom: 1.1rem; margin: 0; color: #fff; font-size: 2.1rem; line-height: 1.15; letter-spacing: -.02em; }
   p { margin: 1.5rem 0; }
   ul { padding-left: 1.2rem; } li { margin: .5rem 0; }
+  .get { display: inline-block; padding: .7rem 1.3rem; border-radius: 10px; background: linear-gradient(0deg, var(--low), var(--high)); color: #fff; font-weight: 600; text-decoration: none; }
+  .get:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
   .quiet { color: var(--quiet); font-size: .95rem; }
   a { color: light-dark(#b0142d, #ff7a86); text-underline-offset: .15em; }
 </style>
@@ -32,7 +34,8 @@
     <li>Every resolution, and sharper text on monitors macOS has no sharp sizes for</li>
     <li>Brightness and volume keys, and your own shortcuts</li>
   </ul>
-  <p>There is no download yet. Until the first release you can <a href="https://github.com/danielgtmn/BloodScreen#build">build it from source</a>.</p>
+  <p><a class="get" href="https://github.com/danielgtmn/BloodScreen/releases/latest/download/BloodScreen.zip">Download for Mac</a></p>
+  <p>Open the archive, move BloodScreen to your Applications folder and start it. It keeps itself up to date. You can read <a href="https://github.com/danielgtmn/BloodScreen/releases">what changed in each version</a>.</p>
   <p class="quiet">Needs macOS 15 or newer on Apple Silicon. Free and open source under the <a href="https://github.com/danielgtmn/BloodScreen/blob/main/LICENSE">MIT license</a>, written in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
 </main>
 </html>

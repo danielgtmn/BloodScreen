@@ -5,6 +5,8 @@
 Open-source display control for the macOS menu bar, written in [Blood](https://github.com/anomalyco/blood).
 Needs macOS 15 or newer on Apple Silicon.
 
+**[Download BloodScreen](https://github.com/danielgtmn/BloodScreen/releases/latest/download/BloodScreen.zip)**, move it to your Applications folder and start it. It keeps itself up to date.
+
 ## What it does
 
 - **Brightness, contrast and volume** of external monitors that support it, and brightness of built-in displays. Displays without a brightness of their own get one from the app.
