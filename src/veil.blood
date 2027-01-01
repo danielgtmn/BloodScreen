@@ -178,7 +178,36 @@ pub fn refit(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Metal, bloods
         let c: bloodscreen.ddc.Control = if raw % 256 == bloodscreen.ddc.code(.Boost).to_u64() { .Boost } else { .Dimming }
         let percent = bloodscreen.levels.known(panel, id, c) ?? 0
         set(panel, id, c, percent)
-        if screen_of(id) is .None { bloodscreen.levels.remember(panel, id, c, 0) }
+        // Dimming becomes unknown rather than none, which is how `redim` tells who came back.
+        if screen_of(id) is .None { bloodscreen.levels.keep(panel, c"levels", id, bloodscreen.ddc.code(c), .None) }
+    }
+}
+
+/// Dims a display as the user asked, and saves that for when it is there again.
+pub fn dim(panel: bloodscreen.ui.Obj, id: u32, percent: u64) needs { bloodscreen.ui.Ui, Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    bloodscreen.levels.remember(panel, id, .Dimming, percent)
+    set(panel, id, .Dimming, percent)
+    for s in bloodscreen.desk.gather(panel, .None) { if s.id == id { bloodscreen.settings.keep_dimming(s.key, percent) } }
+}
+
+/// Gives displays that came, or are there when the app starts, the dimming they had, unless the
+/// user doesn't want that.
+pub fn redim(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let wanted = bloodscreen.settings.redims()
+    for s in bloodscreen.desk.gather(panel, .None) {
+        if bloodscreen.levels.known(panel, s.id, .Dimming) is .Some(_) || screen_of(s.id) is .None { continue }
+        // Nothing saved stays unknown: the first of two equal monitors gets its own key only once
+        // the second is there.
+        let percent = bloodscreen.settings.dimming(s.key)
+        if percent == 0 { continue }
+        if wanted {
+            bloodscreen.levels.remember(panel, s.id, .Dimming, percent)
+            set(panel, s.id, .Dimming, percent)
+        } else {
+            // Forgotten for good, so turning the setting on later doesn't bring back an old value.
+            bloodscreen.levels.remember(panel, s.id, .Dimming, 0)
+            bloodscreen.settings.keep_dimming(s.key, 0)
+        }
     }
 }
 

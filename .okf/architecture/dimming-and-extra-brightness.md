@@ -31,6 +31,12 @@ The Metal layer uses half-float pixels, an extended linear colour space and `mul
 
 `maximumExtendedDynamicRangeColorComponentValue` rises within a second or two once bright content is shown, and falls when the display gets warm. A timer follows it twice a second while the effect is in use. A display counts as able if its *potential* value is at least 2.
 
-Neither level is saved. A Mac should never start with a dark or glaring screen.
+# What is kept
+
+Dimming is saved for each display in the user's defaults, by the same key as the other choices per display. It comes back when the display is reconnected and when the app starts. A dark start is acceptable because 15 % of the picture always stays and quitting ends the effect.
+
+A display that leaves has its level dropped, not set to 0: an unknown level marks it as new when it returns, and `redim` puts the saved one back. The setting for this is on by default and stored inverted, as `forget_dimming`. While it is off, a saved value is cleared as soon as its display turns up, so turning it on later brings back nothing old.
+
+Extra brightness is not saved. It uses more power and warms the display, so it is always switched on by hand.
 
 [^veil]: src/veil.blood
