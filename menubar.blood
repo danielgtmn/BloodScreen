@@ -83,7 +83,7 @@ pub fn mode_title(m: bloodscreen.display.Mode) -> str {
 }
 
 /// Sets a level: at once on Apple's displays, through the monitors' queue on others.
-priv fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+pub fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(panel, c"demo") > 0 { return }
     if c == .Dimming || c == .Boost {
         bloodscreen.levels.remember(panel, id, c, percent)
@@ -110,6 +110,19 @@ priv fn instant(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control) 
         .Brightness => bloodscreen.levels.lacks_brightness(panel, id) || bloodscreen.backlight.read(id) is .Some(_)
         _ => false
     }
+}
+
+/// Shows a level set by a key in the open panel.
+pub fn mirror_level(panel: bloodscreen.ui.Obj, id: u32, title: str, percent: u64) needs { bloodscreen.ui.Ui } {
+    let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
+    if !bloodscreen.ui.Ui.is_shown(popover) { return }
+    let .Some(controller) = bloodscreen.ui.Ui.controller(popover) else { return }
+    let code = match title {
+        "Volume" => 98
+        "Dimming" => 200
+        _ => 16
+    }
+    show_level(bloodscreen.ui.Ui.view(controller), id, code, percent)
 }
 
 /// Draws the panel anew if it is open.
@@ -884,7 +897,7 @@ pub fn toggle(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, button: bloods
     }
 }
 
-priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks } {
+priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap } {
     let panel = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSObject"), c"BloodScreenPanel", 0)
     bloodscreen.ui.add_number_field(panel, c"popover")
     bloodscreen.ui.add_number_field(panel, c"picked")
@@ -899,6 +912,7 @@ priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Ca
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationDidChangeScreenParameters:"), Callbacks.screens(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationWillTerminate:"), Callbacks.quitting(), c"v@:@")
     bloodscreen.confirm.add_methods(panel)
+    bloodscreen.keys.add_methods(panel)
     bloodscreen.pour.add_methods(panel)
     bloodscreen.tour.add_methods(panel)
     bloodscreen.pour.define_class()
@@ -935,7 +949,7 @@ pub struct Launch {
 }
 
 /// Shows the icon and runs until the user quits.
-pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks } {
+pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap } {
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let _ = bloodscreen.ui.Ui.set_activation_policy(app, 1)
     define_classes()
@@ -975,6 +989,7 @@ pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf,
     bloodscreen.levels.start(panel)
     bloodscreen.veil.start(panel)
     if how.samples == 0 { bloodscreen.levels.refresh(panel) }
+    if how.samples == 0 && bloodscreen.settings.keys_wanted() { bloodscreen.keys.turn(panel, .On) }
     // Made-up displays are for looking at the panel and leave a real first launch untouched.
     if how.welcome || (how.samples == 0 && !bloodscreen.settings.welcomed()) { bloodscreen.pour.start(panel) }
     bloodscreen.ui.Ui.run(app)

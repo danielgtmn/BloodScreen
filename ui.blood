@@ -227,6 +227,12 @@ pub extern service Ui {
     @objc("presentDrawable:") fn present(buffer: Obj, drawable: Obj)
     @objc("commit") fn commit(buffer: Obj)
 
+    @objc("numberWithBool:") fn boxed_bool(cls: Obj, value: bool) -> Obj
+    @objc("orderOut:") fn hide_window(w: Obj, sender: Obj)
+    @objc("eventWithCGEvent:") fn event_of(cls: Obj, event: u64) -> Option<Obj>
+    @objc("subtype") fn subtype(event: Obj) -> i16
+    @objc("data1") fn data_of(event: Obj) -> i64
+
     @objc("setAccessibilityLabel:") fn set_accessibility_label(o: Obj, label: Obj)
     @objc("setAccessibilityElement:") fn set_accessible(o: Obj, on: bool)
     @objc("setAccessibilityRole:") fn set_role(o: Obj, role: Obj)
@@ -256,6 +262,10 @@ pub fn object(o: Obj, name: std.ffi.CStr) -> Option<Obj> needs { Ui } {
     let raw = number(o, name)
     if raw == 0 { .None } else { .Some(Obj { raw }) }
 }
+
+/// An object as the plain word C functions take and hand back.
+pub fn word(o: Obj) -> u64 { o.raw }
+pub fn object_at(raw: u64) -> Option<Obj> { if raw == 0 { .None } else { .Some(Obj { raw }) } }
 
 pub fn set_object(o: Obj, name: std.ffi.CStr, value: Obj) needs { Ui } { set_number(o, name, value.raw) }
 

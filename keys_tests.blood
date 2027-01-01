@@ -1,0 +1,25 @@
+namespace bloodscreen.keys
+
+test "the brightness keys are told apart from other system events" {
+    assert decode(2 * 65536 + 10 * 256) == .Some(Press { key: .Brighter, down: true })
+    assert decode(3 * 65536 + 11 * 256) == .Some(Press { key: .Darker, down: false })
+    assert decode(7 * 65536 + 10 * 256 + 1) == .Some(Press { key: .Mute, down: true })
+    // Play and pause stays with macOS.
+    assert decode(16 * 65536 + 10 * 256) == .None
+}
+
+test "dimming goes on where the monitor ends, and comes off first" {
+    assert step(50, 0, false) == (44, 0)
+    assert step(3, 0, false) == (0, 0)
+    assert step(0, 0, false) == (0, 10)
+    assert step(0, 100, false) == (0, 100)
+    assert step(0, 10, true) == (0, 0)
+    assert step(0, 0, true) == (6, 0)
+    assert step(98, 0, true) == (100, 0)
+}
+
+test "a display's right and bottom edge belong to its neighbour" {
+    let r = bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: 100.0, h: 50.0 }
+    assert contains(r, bloodscreen.ui.Point { x: 0.0, y: 0.0 })
+    assert !contains(r, bloodscreen.ui.Point { x: 100.0, y: 10.0 })
+}

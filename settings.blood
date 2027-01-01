@@ -9,6 +9,7 @@ pub extern service Callbacks {
     @c_symbol("bloodscreen_settings_open") fn open() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_layout_picked") fn layout() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_display_checked") fn checked() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_keys_changed") fn keys() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_login_changed") fn login() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_show_controls") fn controls() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_reopened") fn reopened() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> i64>
@@ -17,6 +18,7 @@ pub extern service Callbacks {
 priv const WIDTH: f64 = 460.0
 priv const PAD: f64 = 28.0
 priv const LINE: f64 = 44.0
+priv const NOTE_TAG: i64 = 9001
 
 /// The icon in the welcome, where the liquid's last drop lands. Measured from the window's corner.
 pub const ICON: bloodscreen.stage.Rect = bloodscreen.stage.Rect { x: 22.0, y: 90.0, w: 72.0, h: 72.0 }
@@ -42,6 +44,23 @@ pub fn choose(l: Layout) needs { bloodscreen.ui.Ui } { save("layout", if l == .L
 /// Whether the user took a display out of the panel.
 pub fn hidden(key: str) -> bool needs { bloodscreen.ui.Ui } { saved("hidden.$key") == 1 }
 
+/// Whether the brightness and volume keys should work on monitors.
+pub fn keys_wanted() -> bool needs { bloodscreen.ui.Ui } { saved("keys") == 1 }
+
+priv const KEYS_NOTE: str = "For the display under the pointer. Needs a permission from macOS."
+priv const KEYS_WAITING: str = "Waiting: allow BloodScreen under Accessibility in System Settings."
+
+/// The permission arrived while the window may still say that it is missing.
+pub fn keys_ready(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } { note_keys(panel, KEYS_NOTE) }
+
+priv fn note_keys(panel: bloodscreen.ui.Obj, words: str) needs { bloodscreen.ui.Ui } {
+    let .Some(window) = bloodscreen.ui.object(panel, c"window") else { return }
+    let .Some(note) = bloodscreen.ui.Ui.view_with_tag(bloodscreen.ui.Ui.window_view(window), NOTE_TAG) else { return }
+    let t = bloodscreen.ui.text(words)
+    bloodscreen.ui.Ui.set_text(note, t)
+    bloodscreen.ui.Ui.release(t)
+}
+
 /// Whether the welcome window has been open. From then on the first launch never plays again.
 pub fn welcomed() -> bool needs { bloodscreen.ui.Ui } { saved("welcomed") == 1 }
 
@@ -50,6 +69,7 @@ pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbac
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenSettings:"), Callbacks.open(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLayout:"), Callbacks.layout(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenShow:"), Callbacks.checked(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenUseKeys:"), Callbacks.keys(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLogin:"), Callbacks.login(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), Callbacks.controls(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_question(panel, bloodscreen.ui.Ui.sel(c"applicationShouldHandleReopen:hasVisibleWindows:"), Callbacks.reopened(), c"B@:@B")
@@ -93,7 +113,7 @@ priv fn login_state() -> i64 needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.log
 pub fn open(panel: bloodscreen.ui.Obj, welcome: bool) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let shown = bloodscreen.desk.gather(panel, .None)
     let head: f64 = if welcome { WELCOME_HEAD } else { 20.0 }
-    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0
+    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 56.0 + 42.0 + 64.0
     let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let y = height - head
@@ -125,7 +145,17 @@ pub fn open(panel: bloodscreen.ui.Obj, welcome: bool) needs { bloodscreen.ui.Ui,
     y = y - LINE
     add_choice(view, panel, "List", "Every display and all its controls, one below the other", 1, now == .List, y)
 
-    y = y - 52.0
+    y = y - 56.0
+    let keys_title = bloodscreen.ui.text("Use the brightness and volume keys")
+    let keys = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), keys_title, panel, bloodscreen.ui.Ui.sel(c"bloodscreenUseKeys:"))
+    bloodscreen.ui.Ui.release(keys_title)
+    bloodscreen.ui.Ui.set_state(keys, if keys_wanted() { 1 } else { 0 })
+    bloodscreen.ui.Ui.set_frame(keys, bloodscreen.stage.Rect { x: PAD, y: y + 20.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
+    bloodscreen.ui.Ui.add_subview(view, keys)
+    let waiting = keys_wanted() && bloodscreen.ui.number(panel, c"tap") == 0
+    let note = bloodscreen.menubar.add_label(view, if waiting { KEYS_WAITING } else { KEYS_NOTE }, font(12.0, 0.0), quiet(), bloodscreen.stage.Rect { x: PAD + 20.0, y: y + 3.0, w: WIDTH - 2.0 * PAD - 20.0, h: 16.0 })
+    bloodscreen.ui.Ui.set_tag(note, NOTE_TAG)
+    y = y - 42.0
     let t = bloodscreen.ui.text("Open at login")
     let login = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenLogin:"))
     bloodscreen.ui.Ui.release(t)
@@ -218,5 +248,15 @@ pub fn login_changed(_this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender
         } else if !done {
             bloodscreen.menubar.inform(c"Opening at login couldn't be changed.")
         }
+    }
+}
+
+@c_fn("bloodscreen_keys_changed")
+pub fn keys_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.keys.Tap, bloodscreen.native.Cf } {
+        let on = bloodscreen.ui.Ui.state(sender) == 1
+        save("keys", if on { 1 } else { 0 })
+        bloodscreen.keys.turn(this, if on { .Asking } else { .Off })
+        note_keys(this, if on && bloodscreen.ui.number(this, c"tap") == 0 { KEYS_WAITING } else { KEYS_NOTE })
     }
 }

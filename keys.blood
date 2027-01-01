@@ -1,0 +1,267 @@
+/// The keyboard's brightness and volume keys, for the display under the pointer. macOS handles them
+/// itself for Apple displays; for other monitors they do nothing, so there this takes over. Seeing
+/// the keys needs the Accessibility permission, and is off until the user turns it on.
+namespace bloodscreen.keys
+
+@derive(Copy, Eq, Show)
+pub enum Key { Brighter, Darker, Louder, Quieter, Mute }
+
+@derive(Copy, Eq, Show)
+pub struct Press { pub key: Key, pub down: bool }
+
+@derive(Copy)
+@repr(C)
+pub struct Property { pub selector: u32, pub scope: u32, pub element: u32 }
+
+pub extern service Tap {
+    fn create(place: u32, head: u32, options: u32, events: u64, body: std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>, info: u64) -> u64 = "CGEventTapCreate"
+    fn enable(tap: u64, on: bool) = "CGEventTapEnable"
+    fn source(alloc: u64, tap: u64, order: i64) -> u64 = "CFMachPortCreateRunLoopSource"
+    fn stop(tap: u64) = "CFMachPortInvalidate"
+    fn loop_of_main() -> u64 = "CFRunLoopGetMain"
+    fn add_source(run_loop: u64, source: u64, mode: u64) = "CFRunLoopAddSource"
+    fn place(event: u64) -> bloodscreen.ui.Point = "CGEventGetLocation"
+    fn event(source: u64) -> u64 = "CGEventCreate"
+    fn trusted(options: u64) -> u8 = "AXIsProcessTrustedWithOptions"
+    fn audio(object: u32, property: Property, extra_size: u32, extra: u64, mut size: u32, mut value: u32) -> i32 = "AudioObjectGetPropertyData"
+    fn audio_text(object: u32, property: Property, extra_size: u32, extra: u64, mut size: u32, mut value: u64) -> i32 = "AudioObjectGetPropertyData"
+    @c_symbol("bloodscreen_key_event") fn body() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
+    @c_symbol("bloodscreen_keys_tick") fn tick() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+}
+
+/// Reads a media key from a system event's data; nothing for other keys.
+pub fn decode(data: i64) -> Option<Press> {
+    let key: Key = match (data >> 16) & 65535 {
+        0 => .Louder
+        1 => .Quieter
+        2 => .Brighter
+        3 => .Darker
+        7 => .Mute
+        _ => return .None
+    }
+    .Some(Press { key, down: (data >> 8) & 255 == 10 })
+}
+
+/// The levels after a brightness key: dimming goes on where the monitor's own range ends, and
+/// comes off first on the way back.
+pub fn step(brightness: u64, dimming: u64, up: bool) -> (u64, u64) {
+    if up {
+        if dimming > 0 { (brightness, dimming - std.num.min(dimming, DIM_STEP)) } else { (std.num.min(brightness + STEP, 100), 0) }
+    } else {
+        if brightness > 0 { (brightness - std.num.min(brightness, STEP), dimming) } else { (0, std.num.min(dimming + DIM_STEP, 100)) }
+    }
+}
+
+/// Sixteen steps, as on a Mac.
+priv const STEP: u64 = 6
+priv const DIM_STEP: u64 = 10
+
+pub fn contains(r: bloodscreen.stage.Rect, p: bloodscreen.ui.Point) -> bool { p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h }
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Tap } {
+    for name in [c"tap", c"keys_timer", c"loud", c"hud", c"hud_bar", c"hud_until"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenKeys:"), Tap.tick(), c"v@:@")
+}
+
+pub fn allowed() -> bool needs { Tap } { Tap.trusted(0) != 0 }
+
+@derive(Copy, Eq, Show)
+pub enum Turn {
+    Off
+    /// On if the permission is there, else as soon as it is.
+    On
+    /// The same, and macOS may ask for the permission.
+    Asking
+}
+
+/// Starts or stops listening.
+pub fn turn(panel: bloodscreen.ui.Obj, to: Turn) needs { bloodscreen.ui.Ui, Tap, bloodscreen.native.Cf } {
+    if to == .Off {
+        if bloodscreen.ui.number(panel, c"tap") != 0 {
+            Tap.stop(bloodscreen.ui.number(panel, c"tap"))
+            bloodscreen.native.Cf.release(bloodscreen.ui.number(panel, c"tap"))
+            bloodscreen.ui.set_number(panel, c"tap", 0)
+        }
+        return
+    }
+    if bloodscreen.ui.number(panel, c"tap") != 0 { return }
+    if !allowed() {
+        if to == .Asking {
+            let options = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary"))
+            let key = bloodscreen.ui.text("AXTrustedCheckOptionPrompt")
+            bloodscreen.ui.Ui.put(options, bloodscreen.ui.Ui.boxed_bool(bloodscreen.ui.Ui.class(c"NSNumber"), true), key)
+            let _ = Tap.trusted(bloodscreen.ui.word(options))
+            bloodscreen.ui.Ui.release(key)
+            bloodscreen.ui.Ui.release(options)
+        }
+        // The permission is given in System Settings, which tells nobody.
+        wake(panel)
+        return
+    }
+    // System events only, seen before anyone else and able to be kept from them.
+    let tap = Tap.create(1, 0, 0, 16384, Tap.body(), bloodscreen.ui.word(panel))
+    if tap == 0 { return }
+    let source = Tap.source(0, tap, 0)
+    // In the usual loop and while a menu or slider is held. CoreFoundation knows its name for "all
+    // of them" only by address, not by its text.
+    for name in [c"kCFRunLoopDefaultMode", c"NSEventTrackingRunLoopMode"] {
+        let mode = bloodscreen.native.Cf.string(0, name, bloodscreen.native.UTF8)
+        Tap.add_source(Tap.loop_of_main(), source, mode)
+        bloodscreen.native.Cf.release(mode)
+    }
+    bloodscreen.native.Cf.release(source)
+    Tap.enable(tap, true)
+    bloodscreen.ui.set_number(panel, c"tap", tap)
+}
+
+priv fn wake(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"keys_timer") is .Some(_) { return }
+    bloodscreen.ui.set_object(panel, c"keys_timer", bloodscreen.ui.Ui.timer(bloodscreen.ui.Ui.class(c"NSTimer"), 1.0, panel, bloodscreen.ui.Ui.sel(c"bloodscreenKeys:"), 0, true))
+}
+
+/// Waits for the permission and puts the level display away.
+@c_fn("bloodscreen_keys_tick")
+pub fn keys_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, timer: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Tap, bloodscreen.native.Cf } {
+        let wanted = bloodscreen.settings.keys_wanted()
+        let waiting = wanted && bloodscreen.ui.number(this, c"tap") == 0
+        if waiting && allowed() {
+            turn(this, .On)
+            waiting = false
+            bloodscreen.settings.keys_ready(this)
+        }
+        let left = bloodscreen.ui.number(this, c"hud_until")
+        if left > 0 { bloodscreen.ui.set_number(this, c"hud_until", left - 1) }
+        if left == 1 { if bloodscreen.ui.object(this, c"hud") is .Some(w) { bloodscreen.ui.Ui.hide_window(w, this) } }
+        if !waiting && left <= 1 {
+            bloodscreen.ui.Ui.stop_timer(timer)
+            bloodscreen.ui.set_number(this, c"keys_timer", 0)
+        }
+    }
+}
+
+/// The system's entry of the sound output, if it is a monitor's. A monitor's sound can only be
+/// changed by the monitor, which is why the volume keys do nothing then.
+priv fn speaking_monitor() -> str needs { Tap, bloodscreen.native.Cf } {
+    let global: u32 = 1735159650
+    let size: u32 = 4
+    let device: u32 = 0
+    if Tap.audio(1, Property { selector: 1682929012, scope: global, element: 0 }, 0, 0, mut size, mut device) != 0 { return "" }
+    let way: u32 = 0
+    size = 4
+    if Tap.audio(device, Property { selector: 1953653102, scope: global, element: 0 }, 0, 0, mut size, mut way) != 0 { return "" }
+    // DisplayPort or HDMI.
+    if way != 1685090932 && way != 1751412073 { return "" }
+    let name: u64 = 0
+    size = 8
+    if Tap.audio_text(device, Property { selector: 1819173229, scope: global, element: 0 }, 0, 0, mut size, mut name) != 0 { return "" }
+    let out = bloodscreen.output.words(name)
+    if name != 0 { bloodscreen.native.Cf.release(name) }
+    out
+}
+
+/// Handles a press; false leaves it to macOS.
+priv fn handle(panel: bloodscreen.ui.Obj, p: Press) -> bool needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, Tap, bloodscreen.veil.Metal } {
+    let shown = bloodscreen.desk.gather(panel, .None)
+    match p.key {
+        .Brighter | .Darker => {
+            let event = Tap.event(0)
+            let at = Tap.place(event)
+            bloodscreen.native.Cf.release(event)
+            for s in shown {
+                if !contains(s.bounds, at) { continue }
+                let level = bloodscreen.desk.brightness_of(s)
+                // Apple's own displays, and ones with nothing to change.
+                if level == bloodscreen.menubar.NO_LEVEL || bloodscreen.backlight.read(s.id) is .Some(_) { return false }
+                if !p.down { return true }
+                if bloodscreen.levels.lacks_brightness(panel, s.id) {
+                    let (next, _) = step(level, 0, p.key == .Brighter)
+                    bloodscreen.menubar.apply(panel, s.id, .Brightness, next)
+                    show(panel, s, s.name, next)
+                    return true
+                }
+                let dimming = bloodscreen.levels.known(panel, s.id, .Dimming) ?? 0
+                let (next, dim) = step(level, dimming, p.key == .Brighter)
+                if next != level { bloodscreen.menubar.apply(panel, s.id, .Brightness, next) }
+                if dim != dimming { bloodscreen.menubar.apply(panel, s.id, .Dimming, dim) }
+                show(panel, s, if dim > 0 { "Dimming" } else { s.name }, if dim > 0 { dim } else { next })
+                return true
+            }
+            false
+        }
+        _ => {
+            let name = speaking_monitor()
+            if name.is_empty() { return false }
+            for s in shown {
+                if s.name != name { continue }
+                let .Some(level) = bloodscreen.levels.known(panel, s.id, .Volume) else { return false }
+                if !p.down { return true }
+                let next = match p.key {
+                    .Louder => std.num.min(level + STEP, 100)
+                    .Quieter => level - std.num.min(level, STEP)
+                    _ => if level > 0 { 0 } else { std.num.max(bloodscreen.ui.number(panel, c"loud"), STEP) }
+                }
+                if level > 0 { bloodscreen.ui.set_number(panel, c"loud", level) }
+                bloodscreen.menubar.apply(panel, s.id, .Volume, next)
+                show(panel, s, "Volume", next)
+                return true
+            }
+            false
+        }
+    }
+}
+
+@c_fn("bloodscreen_key_event")
+pub fn key_event(_proxy: u64, kind: u32, event: u64, info: u64) -> u64 {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls, Tap, bloodscreen.veil.Metal } {
+        let .Some(panel) = bloodscreen.ui.object_at(info) else { return event }
+        // macOS switches a tap off when it was slow once.
+        if kind == 4294967294 || kind == 4294967295 {
+            Tap.enable(bloodscreen.ui.number(panel, c"tap"), true)
+            return event
+        }
+        if kind != 14 { return event }
+        let .Some(e) = bloodscreen.ui.Ui.event_of(bloodscreen.ui.Ui.class(c"NSEvent"), event) else { return event }
+        if bloodscreen.ui.Ui.subtype(e) != 8 { return event }
+        let .Some(press) = decode(bloodscreen.ui.Ui.data_of(e)) else { return event }
+        if handle(panel, press) { 0 } else { event }
+    }
+}
+
+/// Shows the new level for a moment on the display it belongs to, and in the panel if it is open.
+priv fn show(panel: bloodscreen.ui.Obj, s: bloodscreen.desk.Shown, title: str, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
+    bloodscreen.menubar.mirror_level(panel, s.id, title, percent)
+    let w: f64 = 280.0
+    let h: f64 = 42.0
+    let window = match bloodscreen.ui.object(panel, c"hud") {
+        .Some(window) => window
+        .None => {
+            let made = bloodscreen.ui.Ui.init_window(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPanel")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w, h }, 128, 2, false)
+            bloodscreen.ui.Ui.set_released_when_closed(made, false)
+            bloodscreen.ui.Ui.set_opaque(made, false)
+            bloodscreen.ui.Ui.set_background(made, bloodscreen.ui.Ui.clear_color(bloodscreen.ui.Ui.class(c"NSColor")))
+            bloodscreen.ui.Ui.ignore_mouse(made, true)
+            bloodscreen.ui.Ui.set_level(made, 101)
+            bloodscreen.ui.Ui.set_spaces(made, 1 + 16 + 256)
+            let bar = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"BloodScreenDisplay")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w, h })
+            bloodscreen.ui.set_number(bar, c"bar", 1)
+            bloodscreen.ui.Ui.set_window_view(made, bar)
+            bloodscreen.ui.Ui.release(bar)
+            bloodscreen.ui.set_object(panel, c"hud", made)
+            bloodscreen.ui.set_object(panel, c"hud_bar", bar)
+            made
+        }
+    }
+    if bloodscreen.ui.object(panel, c"hud_bar") is .Some(bar) {
+        let t = bloodscreen.ui.text(title)
+        bloodscreen.ui.Ui.set_hint(bar, t)
+        bloodscreen.ui.Ui.release(t)
+        bloodscreen.ui.set_number(bar, c"level", percent)
+        bloodscreen.ui.Ui.set_needs_display(bar, true)
+    }
+    let main = bloodscreen.native.Cg.bounds(bloodscreen.native.Cg.main())
+    bloodscreen.ui.Ui.move_window(window, bloodscreen.ui.Point { x: s.bounds.x + (s.bounds.w - w) / 2.0, y: main.h - s.bounds.y - s.bounds.h + 110.0 })
+    bloodscreen.ui.Ui.show_window(window)
+    bloodscreen.ui.set_number(panel, c"hud_until", 2)
+    wake(panel)
+}

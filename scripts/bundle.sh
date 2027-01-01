@@ -1,5 +1,7 @@
 #!/bin/sh
-# Builds build/BloodScreen.app, signed for this Mac only.
+# Builds build/BloodScreen.app, signed for this Mac only. With a development certificate macOS
+# recognises the next build as the same app and keeps its permissions; without one, or with
+# BLOODSCREEN_SIGN=-, they have to be given again after every build.
 set -eu
 cd "$(dirname "$0")/.."
 app=build/BloodScreen.app
@@ -21,5 +23,6 @@ cat > "$app/Contents/Info.plist" <<'P'
 <key>LSUIElement</key><true/>
 </dict></plist>
 P
-codesign --force --sign - "$app"
+sign=${BLOODSCREEN_SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/ { print $2; exit }')}
+codesign --force --sign "${sign:--}" "$app"
 echo "built $app"
