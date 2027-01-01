@@ -13,6 +13,8 @@ pub extern service Callbacks {
     @c_symbol("bloodscreen_keys_allow") fn allow() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_page_picked") fn page() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_welcome_next") fn next() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_updates_changed") fn updates() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_updates_check") fn check() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_login_changed") fn login() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_show_controls") fn controls() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_reopened") fn reopened() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> i64>
@@ -114,6 +116,8 @@ pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbac
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAllow:"), Callbacks.allow(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenPage:"), Callbacks.page(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenWelcomeNext:"), Callbacks.next(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenUpdates:"), Callbacks.updates(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenCheck:"), Callbacks.check(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLogin:"), Callbacks.login(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), Callbacks.controls(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_question(panel, bloodscreen.ui.Ui.sel(c"applicationShouldHandleReopen:hasVisibleWindows:"), Callbacks.reopened(), c"B@:@B")
@@ -149,6 +153,21 @@ priv fn add_button(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: s
     }
     bloodscreen.ui.Ui.set_frame(button, bloodscreen.stage.Rect { x, y: 20.0, w: if title.len() < 6 { 86.0 } else { 132.0 }, h: 32.0 })
     bloodscreen.ui.Ui.add_subview(view, button)
+}
+
+priv fn add_updates(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, y: f64) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text("Check for updates automatically")
+    let check = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenUpdates:"))
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_state(check, if bloodscreen.updates.automatic(panel) { 1 } else { 0 })
+    bloodscreen.ui.Ui.set_frame(check, bloodscreen.stage.Rect { x: PAD, y: y + 18.0, w: 270.0, h: 20.0 })
+    bloodscreen.ui.Ui.add_subview(view, check)
+    line(view, "You have version ${bloodscreen.updates.version()}.", font(12.0, 0.0), quiet(), PAD + 20.0, y + 1.0, 16.0)
+    let b = bloodscreen.ui.text("Check now")
+    let now = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), b, panel, bloodscreen.ui.Ui.sel(c"bloodscreenCheck:"))
+    bloodscreen.ui.Ui.release(b)
+    bloodscreen.ui.Ui.set_frame(now, bloodscreen.stage.Rect { x: WIDTH - PAD - 102.0, y: y + 8.0, w: 108.0, h: 32.0 })
+    bloodscreen.ui.Ui.add_subview(view, now)
 }
 
 priv fn login_state() -> i64 needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.login_status(bloodscreen.ui.Ui.login_item(bloodscreen.ui.Ui.class(c"SMAppService"))) }
@@ -204,8 +223,10 @@ priv fn add_footer(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj) needs { 
 
 priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.keys.Tap, bloodscreen.shortcuts.Hot } {
     let shown = bloodscreen.desk.gather(panel, .None)
+    // On first launch there is enough to read; the updater asks by itself later.
+    let updates = !welcome && bloodscreen.updates.present(panel)
     let head: f64 = if welcome { WELCOME_HEAD } else { 58.0 }
-    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0
+    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0 + (if updates { LINE } else { 0.0 })
     let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let y = height - head
@@ -244,6 +265,10 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     bloodscreen.ui.Ui.set_state(login, if login_state() == 1 { 1 } else { 0 })
     bloodscreen.ui.Ui.set_frame(login, bloodscreen.stage.Rect { x: PAD, y: y + 10.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
     bloodscreen.ui.Ui.add_subview(view, login)
+    if updates {
+        y = y - LINE
+        add_updates(view, panel, y)
+    }
 
     if welcome {
         add_button(view, panel, "Continue", bloodscreen.ui.Ui.sel(c"bloodscreenWelcomeNext:"), WIDTH - PAD - 126.0, true)
@@ -375,4 +400,14 @@ pub fn page_picked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: b
 @c_fn("bloodscreen_welcome_next")
 pub fn welcome_next(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
     provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.keys.Tap, bloodscreen.shortcuts.Hot } { open(this, .WelcomeKeys) }
+}
+
+@c_fn("bloodscreen_updates_changed")
+pub fn updates_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui } { bloodscreen.updates.set_automatic(this, bloodscreen.ui.Ui.state(sender) == 1) }
+}
+
+@c_fn("bloodscreen_updates_check")
+pub fn updates_check(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui } { bloodscreen.updates.check(this) }
 }

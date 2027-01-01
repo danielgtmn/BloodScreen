@@ -32,6 +32,20 @@ With an Apple Development certificate the build is signed with it, so macOS keep
 
 The app's program also works in a terminal; run it with `help` to see the commands. `demo 4` shows the panel with four made-up displays, and `welcome` plays the first launch again.
 
+## Releasing
+
+Released builds update themselves with [Sparkle](https://sparkle-project.org). A build from source has no updater, unless it is told where to look.
+
+1. Once: make the key updates are signed with, `$(scripts/sparkle.sh)/bin/generate_keys`. The private half stays in your keychain. Back it up: without it, no installed app accepts another update.
+2. Raise `version` in `package.blood` and describe the changes under that version in `CHANGELOG.md`.
+3. Run `scripts/release.sh` with these set:
+   - `BLOODSCREEN_FEED`: the address of `appcast.xml`
+   - `BLOODSCREEN_DOWNLOADS`: the address the archives will be under, ending in `/`
+   - `BLOODSCREEN_UPDATE_KEY`: the public key
+4. Upload what is in `build/release`. Keep the earlier archives there, so that the next release can be a small update for people who have one of them.
+
+The app refuses an update, or a list of versions, that was changed after signing.
+
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Released builds contain Sparkle, whose license is in the app.

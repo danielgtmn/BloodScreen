@@ -261,6 +261,14 @@ pub extern service Ui {
     @objc("URLWithString:") fn url(cls: Obj, text: Obj) -> Obj
     @objc("openURL:") fn open_url(workspace: Obj, url: Obj) -> bool
 
+    @objc("mainBundle") fn main_bundle(cls: Obj) -> Obj
+    @objc("objectForInfoDictionaryKey:") fn info_of(bundle: Obj, key: Obj) -> Option<Obj>
+    @objc("initWithStartingUpdater:updaterDelegate:userDriverDelegate:") fn init_updater(u: Obj, now: bool, delegate: u64, driver: u64) -> Obj
+    @objc("updater") fn updater(controller: Obj) -> Obj
+    @objc("automaticallyChecksForUpdates") fn checks_itself(updater: Obj) -> bool
+    @objc("setAutomaticallyChecksForUpdates:") fn set_checks_itself(updater: Obj, on: bool)
+    @objc("checkForUpdates:") fn check_updates(controller: Obj, sender: Obj)
+
     @objc("setAccessibilityLabel:") fn set_accessibility_label(o: Obj, label: Obj)
     @objc("setAccessibilityElement:") fn set_accessible(o: Obj, on: bool)
     @objc("setAccessibilityRole:") fn set_role(o: Obj, role: Obj)

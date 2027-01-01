@@ -1,0 +1,35 @@
+/// Updates through Sparkle, which checks each one's signature before it replaces the app. Only
+/// builds that know where to look carry it, so a build from source never asks anyone.
+namespace bloodscreen.updates
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } { bloodscreen.ui.add_number_field(panel, c"updater") }
+
+/// Something the build wrote into the app's Info.plist, or an empty string.
+priv fn info(name: str) -> str needs { bloodscreen.ui.Ui } {
+    let key = bloodscreen.ui.text(name)
+    defer bloodscreen.ui.Ui.release(key)
+    if bloodscreen.ui.Ui.info_of(bloodscreen.ui.Ui.main_bundle(bloodscreen.ui.Ui.class(c"NSBundle")), key) is .Some(value) { bloodscreen.ui.words(value) } else { "" }
+}
+
+pub fn version() -> str needs { bloodscreen.ui.Ui } { info("CFBundleShortVersionString") }
+
+/// Starts the updater. It asks the user once whether it may check by itself.
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.backlight.Loader } {
+    if info("SUFeedURL").is_empty() { return }
+    if bloodscreen.backlight.Loader.open(c"@executable_path/../Frameworks/Sparkle.framework/Sparkle", 1) == 0 { return }
+    bloodscreen.ui.set_object(panel, c"updater", bloodscreen.ui.Ui.init_updater(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"SPUStandardUpdaterController")), true, 0, 0))
+}
+
+pub fn present(panel: bloodscreen.ui.Obj) -> bool needs { bloodscreen.ui.Ui } { bloodscreen.ui.number(panel, c"updater") != 0 }
+
+pub fn automatic(panel: bloodscreen.ui.Obj) -> bool needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"updater") is .Some(u) { bloodscreen.ui.Ui.checks_itself(bloodscreen.ui.Ui.updater(u)) } else { false }
+}
+
+pub fn set_automatic(panel: bloodscreen.ui.Obj, on: bool) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"updater") is .Some(u) { bloodscreen.ui.Ui.set_checks_itself(bloodscreen.ui.Ui.updater(u), on) }
+}
+
+pub fn check(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"updater") is .Some(u) { bloodscreen.ui.Ui.check_updates(u, panel) }
+}

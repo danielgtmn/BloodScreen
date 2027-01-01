@@ -2,6 +2,7 @@
 Package {
     name: "bloodscreen"
     version: "1.0.0"
+    src: "src"
     entry: "bloodscreen.main"
     toolchain: "0.0.30"
     caps: [.Env, .Stdio]
@@ -105,6 +106,8 @@ Package {
             "bloodscreen_keys_allow",
             "bloodscreen_page_picked",
             "bloodscreen_welcome_next",
+            "bloodscreen_updates_changed",
+            "bloodscreen_updates_check",
             "bloodscreen_login_changed",
             "bloodscreen_show_controls",
             "bloodscreen_reopened",
@@ -351,6 +354,13 @@ Package {
             "selectedSegment",
             "URLWithString:",
             "openURL:",
+            "mainBundle",
+            "objectForInfoDictionaryKey:",
+            "initWithStartingUpdater:updaterDelegate:userDriverDelegate:",
+            "updater",
+            "automaticallyChecksForUpdates",
+            "setAutomaticallyChecksForUpdates:",
+            "checkForUpdates:",
             "setAccessibilityLabel:",
             "setAccessibilityElement:",
             "setAccessibilityRole:",
