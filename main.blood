@@ -150,7 +150,7 @@ pub fn main() -> u8 {
         try {
             let command = parse(std.os.args())?
             if command is .MenuBar(how) {
-                provide { bloodscreen.ui.Ui, bloodscreen.menubar.Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.veil.Metal, bloodscreen.pour.Clock, bloodscreen.levels.Queue } { bloodscreen.menubar.start(how) }
+                provide { bloodscreen.ui.Ui, bloodscreen.menubar.Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot, bloodscreen.veil.Metal, bloodscreen.pour.Clock, bloodscreen.levels.Queue } { bloodscreen.menubar.start(how) }
                 return 0
             }
             run(command)?

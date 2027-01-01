@@ -1,0 +1,104 @@
+/// The page that lists every key there is, and where they are changed and allowed.
+namespace bloodscreen.keypage
+
+priv const WIDTH: f64 = 460.0
+priv const PAD: f64 = 28.0
+priv const ROW: f64 = 36.0
+priv const PANEL_ROW: f64 = 30.0
+
+pub fn height(welcome: bool) -> f64 { (if welcome { 76.0 } else { 58.0 }) + 62.0 + 46.0 + 4.0 * ROW + 32.0 + 42.0 + 4.0 * PANEL_ROW + 72.0 }
+
+priv fn font(size: f64, weight: f64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), size, weight) }
+priv fn strong() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")) }
+priv fn quiet() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")) }
+
+priv fn line(view: bloodscreen.ui.Obj, s: str, font: bloodscreen.ui.Obj, color: bloodscreen.ui.Obj, x: f64, y: f64, h: f64) needs { bloodscreen.ui.Ui } {
+    let _ = bloodscreen.menubar.add_label(view, s, font, color, bloodscreen.stage.Rect { x, y, w: WIDTH - PAD - x, h })
+}
+
+/// A key as it looks on the keyboard, with a word or a symbol on it.
+priv fn cap(view: bloodscreen.ui.Obj, face: str, symbol: bool, x: f64, y: f64, w: f64, works: bool) needs { bloodscreen.ui.Ui } {
+    let colors = bloodscreen.ui.Ui.class(c"NSColor")
+    let box = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x, y, w, h: 24.0 })
+    bloodscreen.ui.Ui.set_box_type(box, 4)
+    bloodscreen.ui.Ui.set_border_width(box, 1.0)
+    bloodscreen.ui.Ui.set_corner_radius(box, 5.0)
+    bloodscreen.ui.Ui.set_border_color(box, bloodscreen.ui.Ui.tertiary_color(colors))
+    bloodscreen.ui.Ui.set_fill_color(box, bloodscreen.ui.Ui.field_color(colors))
+    bloodscreen.ui.Ui.add_subview(view, box)
+    bloodscreen.ui.Ui.release(box)
+    let color = if works { strong() } else { bloodscreen.ui.Ui.tertiary_color(colors) }
+    if symbol {
+        let name = bloodscreen.ui.text(face)
+        let nothing = bloodscreen.ui.text("")
+        if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), name, nothing) is .Some(image) {
+            let picture = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), image)
+            bloodscreen.ui.Ui.set_tint(picture, color)
+            bloodscreen.ui.Ui.set_frame(picture, bloodscreen.stage.Rect { x: x + w / 2.0 - 10.0, y: y + 3.0, w: 20.0, h: 18.0 })
+            bloodscreen.ui.Ui.add_subview(view, picture)
+        }
+        bloodscreen.ui.Ui.release(name)
+        bloodscreen.ui.Ui.release(nothing)
+    } else {
+        let label = bloodscreen.menubar.add_label(view, face, font(12.0, 0.0), color, bloodscreen.stage.Rect { x, y: y + 4.0, w, h: 16.0 })
+        bloodscreen.ui.Ui.set_alignment(label, 1)
+    }
+}
+
+/// The part about the keyboard's own keys: allow them, or turn them off.
+priv fn add_permission(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, y: f64) -> bool needs { bloodscreen.ui.Ui, bloodscreen.keys.Tap } {
+    let wanted = bloodscreen.settings.keys_wanted()
+    if bloodscreen.keys.allowed() {
+        let t = bloodscreen.ui.text("Use the keyboard's brightness and volume keys")
+        let check = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenUseKeys:"))
+        bloodscreen.ui.Ui.release(t)
+        bloodscreen.ui.Ui.set_state(check, if wanted { 1 } else { 0 })
+        bloodscreen.ui.Ui.set_frame(check, bloodscreen.stage.Rect { x: PAD, y: y + 24.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
+        bloodscreen.ui.Ui.add_subview(view, check)
+        line(view, "macOS allows it. They change the display your pointer is on.", font(12.0, 0.0), quiet(), PAD + 20.0, y + 6.0, 16.0)
+        return wanted
+    }
+    line(view, "Let the keyboard's own keys work on monitors", font(13.0, 0.0), strong(), PAD, y + 24.0, 18.0)
+    line(view, if wanted { "Now turn on BloodScreen under Accessibility." } else { "macOS asks you to allow this under Accessibility." }, font(12.0, 0.0), quiet(), PAD, y + 6.0, 16.0)
+    let t = bloodscreen.ui.text("Allow…")
+    let button = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenAllow:"))
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_frame(button, bloodscreen.stage.Rect { x: WIDTH - PAD - 84.0, y: y + 10.0, w: 90.0, h: 32.0 })
+    bloodscreen.ui.Ui.add_subview(view, button)
+    false
+}
+
+/// Fills `view`, which is `height` tall, from `top` down.
+pub fn fill(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, top: f64) needs { bloodscreen.ui.Ui, bloodscreen.keys.Tap } {
+    let y = top - 62.0
+    let works = add_permission(view, panel, y)
+
+    y = y - 46.0
+    line(view, "Anywhere", font(15.0, 0.3), strong(), PAD, y + 4.0, 20.0)
+    line(view, "Keyboard", font(12.0, 0.0), quiet(), 190.0, y + 5.0, 16.0)
+    line(view, "Your shortcut", font(12.0, 0.0), quiet(), 282.0, y + 5.0, 16.0)
+    let names: [str; 4] = ["Brighter", "Darker", "Louder", "Quieter"]
+    let faces: [str; 4] = ["sun.max", "sun.min", "speaker.wave.3", "speaker.wave.1"]
+    for i in 0..4u64 {
+        y = y - ROW
+        line(view, names[i], font(13.0, 0.0), strong(), PAD, y + 9.0, 18.0)
+        cap(view, faces[i], true, 190.0, y + 6.0, 44.0, works)
+        bloodscreen.shortcuts.add_field(view, panel, i, names[i], bloodscreen.stage.Rect { x: 282.0, y: y + 4.0, w: WIDTH - PAD - 282.0, h: 28.0 })
+    }
+    y = y - 32.0
+    line(view, "Shortcuts need no permission. While recording, ⌫ removes one.", font(12.0, 0.0), quiet(), PAD, y + 8.0, 16.0)
+
+    y = y - 42.0
+    line(view, "In the open panel", font(15.0, 0.3), strong(), PAD, y + 4.0, 20.0)
+    let rows: [(str, str); 4] = [
+        ("↑ ↓ ← →", "Change the selected display's brightness"),
+        ("⇥", "Select the next display"),
+        ("Space", "Show the selected display's controls"),
+        ("Esc", "Close the panel"),
+    ]
+    for (face, does) in rows {
+        y = y - PANEL_ROW
+        cap(view, face, false, PAD, y + 3.0, 76.0, true)
+        line(view, does, font(13.0, 0.0), strong(), PAD + 92.0, y + 6.0, 18.0)
+    }
+}

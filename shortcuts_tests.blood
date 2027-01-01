@@ -1,0 +1,19 @@
+namespace bloodscreen.shortcuts
+
+test "a shortcut reads as on a Mac's menus" {
+    let mods = mods_of(262144 + 524288)
+    assert label(mods, special(126)) == "⌃⌥↑"
+    assert label(mods_of(1048576 + 131072), "B") == "⇧⌘B"
+}
+
+test "keys for typing can't be taken alone" {
+    assert !fits(11, 0)
+    assert !fits(11, mods_of(131072))
+    assert fits(11, mods_of(1048576))
+    assert fits(122, 0) && special(122) == "F1" && special(80) == "F19"
+}
+
+test "no combination is mistaken for none" {
+    assert pack(0, 256) != 0 && pack(0, 0) != 0
+    assert pack(0, 256) & 65535 == 1
+}

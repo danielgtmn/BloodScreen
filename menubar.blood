@@ -162,7 +162,7 @@ pub fn add_label(view: bloodscreen.ui.Obj, s: str, font: bloodscreen.ui.Obj, col
     label
 }
 
-priv fn red() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 0.851, 0.149, 0.247, 1.0) }
+pub fn red() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 0.851, 0.149, 0.247, 1.0) }
 
 priv fn add_level(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, r: bloodscreen.desk.Reading, y: f64, width: f64) needs { bloodscreen.ui.Ui } {
     let fonts = bloodscreen.ui.Ui.class(c"NSFont")
@@ -703,8 +703,19 @@ priv fn write_on_screen(s: str, size: f64, weight: f64, frame: bloodscreen.stage
     bloodscreen.ui.Ui.release(words)
 }
 
+/// Text in the middle of `frame`.
+pub fn write_centered(s: str, color: bloodscreen.ui.Obj, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui } {
+    let words = bloodscreen.ui.text(s)
+    draw_colored(words, color, 13.0, 0.0, frame, 1)
+    bloodscreen.ui.Ui.release(words)
+}
+
 /// White text that ends in "…" where the screen is too narrow for it.
 priv fn draw_words(words: bloodscreen.ui.Obj, size: f64, weight: f64, frame: bloodscreen.stage.Rect, align: i64) needs { bloodscreen.ui.Ui } {
+    draw_colored(words, bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 1.0, 1.0, 1.0, 1.0), size, weight, frame, align)
+}
+
+priv fn draw_colored(words: bloodscreen.ui.Obj, color: bloodscreen.ui.Obj, size: f64, weight: f64, frame: bloodscreen.stage.Rect, align: i64) needs { bloodscreen.ui.Ui } {
     let font_key = bloodscreen.ui.text("NSFont")
     let color_key = bloodscreen.ui.text("NSColor")
     let style_key = bloodscreen.ui.text("NSParagraphStyle")
@@ -713,7 +724,7 @@ priv fn draw_words(words: bloodscreen.ui.Obj, size: f64, weight: f64, frame: blo
     bloodscreen.ui.Ui.set_alignment(style, align)
     let look = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary"))
     bloodscreen.ui.Ui.put(look, bloodscreen.ui.Ui.digits(bloodscreen.ui.Ui.class(c"NSFont"), size, weight), font_key)
-    bloodscreen.ui.Ui.put(look, bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 1.0, 1.0, 1.0, 1.0), color_key)
+    bloodscreen.ui.Ui.put(look, color, color_key)
     bloodscreen.ui.Ui.put(look, style, style_key)
     bloodscreen.ui.Ui.draw_text(words, frame, look)
     for o in [font_key, color_key, style_key, style, look] { bloodscreen.ui.Ui.release(o) }
@@ -777,7 +788,7 @@ pub fn screen_dragged(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event:
 priv fn pick(this: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(this, c"picked") == 1 || bloodscreen.ui.number(this, c"bar") == 1 { return }
     let .Some(panel) = bloodscreen.ui.object(this, c"panel") else { return }
-    let _ = bloodscreen.tour.tried(panel, .Pick, display_count(panel))
+    let _ = bloodscreen.tour.tried(panel, .Pick, display_count(panel), monitor_count(panel))
     rebuild(panel, bloodscreen.ui.number(this, c"display").to_u32())
 }
 
@@ -794,7 +805,7 @@ pub fn screen_up(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloo
             if moved {
                 if bloodscreen.ui.object(this, c"panel") is .Some(panel) {
                     apply(panel, bloodscreen.ui.number(this, c"display").to_u32(), .Brightness, bloodscreen.ui.number(this, c"level"))
-                    if bloodscreen.tour.tried(panel, .Brightness, display_count(panel)) {
+                    if bloodscreen.tour.tried(panel, .Brightness, display_count(panel), monitor_count(panel)) {
                         // The next step asks for a click on another display, so this one stays picked.
                         refresh(panel)
                         return
@@ -812,7 +823,10 @@ priv fn nudge(this: bloodscreen.ui.Obj, step: f64) needs { bloodscreen.ui.Ui, bl
     if level == NO_LEVEL { return }
     let next = bloodscreen.stage.dragged(level, step, 100.0)
     preview(this, next)
-    if bloodscreen.ui.object(this, c"panel") is .Some(panel) { apply(panel, bloodscreen.ui.number(this, c"display").to_u32(), .Brightness, next) }
+    if bloodscreen.ui.object(this, c"panel") is .Some(panel) {
+        apply(panel, bloodscreen.ui.number(this, c"display").to_u32(), .Brightness, next)
+        if bloodscreen.ui.number(panel, c"tour") > 0 { if bloodscreen.tour.tried(panel, .Keys, display_count(panel), monitor_count(panel)) { refresh(panel) } }
+    }
 }
 
 /// Arrow keys change the brightness; Space and Return pick the focused screen; others, like Tab
@@ -922,7 +936,7 @@ pub fn toggle(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, button: bloods
     }
 }
 
-priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks } {
+priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot } {
     let panel = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSObject"), c"BloodScreenPanel", 0)
     bloodscreen.ui.add_number_field(panel, c"popover")
     bloodscreen.ui.add_number_field(panel, c"picked")
@@ -938,6 +952,8 @@ priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Ca
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationWillTerminate:"), Callbacks.quitting(), c"v@:@")
     bloodscreen.confirm.add_methods(panel)
     bloodscreen.keys.add_methods(panel)
+    bloodscreen.shortcuts.add_methods(panel)
+    bloodscreen.shortcuts.define_class()
     bloodscreen.sharp.add_methods(panel)
     bloodscreen.pour.add_methods(panel)
     bloodscreen.tour.add_methods(panel)
@@ -975,7 +991,7 @@ pub struct Launch {
 }
 
 /// Shows the icon and runs until the user quits.
-pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks } {
+pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot } {
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let _ = bloodscreen.ui.Ui.set_activation_policy(app, 1)
     define_classes()
@@ -1017,6 +1033,7 @@ pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf,
     bloodscreen.sharp.start(panel)
     if how.samples == 0 { bloodscreen.sharp.tend(panel) }
     if how.samples == 0 { bloodscreen.levels.refresh(panel) }
+    if how.samples == 0 { bloodscreen.shortcuts.start(panel) }
     if how.samples == 0 && bloodscreen.settings.keys_wanted() { bloodscreen.keys.turn(panel, .On) }
     // Made-up displays are for looking at the panel and leave a real first launch untouched.
     if how.welcome || (how.samples == 0 && !bloodscreen.settings.welcomed()) { bloodscreen.pour.start(panel) }

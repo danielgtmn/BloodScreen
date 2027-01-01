@@ -249,6 +249,18 @@ pub extern service Ui {
     @objc("applySettings:") fn apply(display: Obj, settings: Obj) -> bool
     @objc("displayID") fn display_id(display: Obj) -> u32
 
+    fn beep() = "NSBeep"
+    @objc("modifierFlags") fn flags(event: Obj) -> u64
+    @objc("charactersIgnoringModifiers") fn typed(event: Obj) -> Obj
+    @objc("uppercaseString") fn upper(text: Obj) -> Obj
+    @objc("stringForKey:") fn saved_text(defaults: Obj, key: Obj) -> Option<Obj>
+    @objc("controlBackgroundColor") fn field_color(cls: Obj) -> Obj
+    @objc("segmentedControlWithLabels:trackingMode:target:action:") fn segments(cls: Obj, names: Obj, mode: u64, target: Obj, action: Sel) -> Obj
+    @objc("setSelectedSegment:") fn pick_segment(tabs: Obj, i: i64)
+    @objc("selectedSegment") fn segment(tabs: Obj) -> i64
+    @objc("URLWithString:") fn url(cls: Obj, text: Obj) -> Obj
+    @objc("openURL:") fn open_url(workspace: Obj, url: Obj) -> bool
+
     @objc("setAccessibilityLabel:") fn set_accessibility_label(o: Obj, label: Obj)
     @objc("setAccessibilityElement:") fn set_accessible(o: Obj, on: bool)
     @objc("setAccessibilityRole:") fn set_role(o: Obj, role: Obj)

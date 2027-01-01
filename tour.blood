@@ -2,7 +2,7 @@
 namespace bloodscreen.tour
 
 @derive(Copy, Eq, Show)
-pub enum Step { Brightness, Pick, Levels, Resolution, Layouts, Settings }
+pub enum Step { Brightness, Pick, Levels, Resolution, Layouts, Keys, Settings }
 
 pub extern service Callbacks {
     @c_symbol("bloodscreen_tour_start") fn start() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
@@ -19,6 +19,7 @@ pub fn steps(list: bool, displays: u64, monitors: u64) -> Vec<Step> {
     if monitors > 0 { out.push(.Levels) }
     out.push(.Resolution)
     out.push(.Layouts)
+    out.push(.Keys)
     out.push(.Settings)
     out
 }
@@ -31,7 +32,8 @@ pub fn words(s: Step, list: bool) -> str {
         .Levels => "Contrast and volume, and dimming below the monitor's minimum."
         .Resolution => "Change the resolution or get sharper text. It goes back unless you keep it."
         .Layouts => "There are two layouts."
-        .Settings => "Settings has the layouts, the brightness keys and this tour."
+        .Keys => if list { "Press Tab and then an arrow key to change a display." } else { "Press an arrow key to change the selected display." }
+        .Settings => "Settings has the layouts, this tour, and all keys with your own shortcuts."
     }
 }
 
@@ -55,10 +57,9 @@ pub fn current(panel: bloodscreen.ui.Obj, displays: u64, monitors: u64) -> Optio
     if now == 0 || now > all.len() { .None } else { .Some(all[now - 1]) }
 }
 
-/// Moves on if `s` is what the tour is waiting for. Only the first two steps wait for a try, and
-/// they come before the one that depends on `monitors`.
-pub fn tried(panel: bloodscreen.ui.Obj, s: Step, displays: u64) -> bool needs { bloodscreen.ui.Ui } {
-    if current(panel, displays, 1) != .Some(s) { return false }
+/// Moves on if `s` is what the tour is waiting for.
+pub fn tried(panel: bloodscreen.ui.Obj, s: Step, displays: u64, monitors: u64) -> bool needs { bloodscreen.ui.Ui } {
+    if current(panel, displays, monitors) != .Some(s) { return false }
     bloodscreen.ui.set_number(panel, c"tour", bloodscreen.ui.number(panel, c"tour") + 1)
     true
 }
