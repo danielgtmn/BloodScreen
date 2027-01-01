@@ -36,13 +36,14 @@ The app's program also works in a terminal; run it with `help` to see the comman
 
 Released builds update themselves with [Sparkle](https://sparkle-project.org). A build from source has no updater, unless it is told where to look.
 
-1. Once: make the key updates are signed with, `$(scripts/sparkle.sh)/bin/generate_keys`. The private half stays in your keychain. Back it up: without it, no installed app accepts another update.
-2. Raise `version` in `package.blood` and describe the changes under that version in `CHANGELOG.md`.
-3. Run `scripts/release.sh` with these set:
-   - `BLOODSCREEN_FEED`: the address of `appcast.xml`
-   - `BLOODSCREEN_DOWNLOADS`: the address the archives will be under, ending in `/`
-   - `BLOODSCREEN_UPDATE_KEY`: the public key
-4. Upload what is in `build/release`. Keep the earlier archives there, so that the next release can be a small update for people who have one of them.
+GitHub does all of it, from building to publishing:
+
+1. Raise `version` in `package.blood` and describe the changes under that version in `CHANGELOG.md`.
+2. Commit, then push a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
+
+The [release workflow](.github/workflows/release.yml) tests and builds the app, signs it, has Apple notarise it, makes small updates from the last versions, publishes the release and puts the signed list of versions on the project page. Started by hand, it does everything but publish and keeps the result for a look.
+
+Its keys are in the repository's `release` environment. The one that signs updates can't be replaced: without it, no installed app accepts another update, so keep a backup.
 
 The app refuses an update, or a list of versions, that was changed after signing.
 

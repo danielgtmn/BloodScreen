@@ -32,6 +32,10 @@ cat > "$app/Contents/Info.plist" <<P
 P
 sign=${BLOODSCREEN_SIGN:-$(security find-identity -v -p codesigning | awk '/Apple Development/ { print $2; exit }')}
 sign=${sign:--}
+# Apple only notarises apps with the hardened runtime and a timestamp from its server.
+harden=
+[ "$sign" = - ] || harden="--options runtime"
+case "$sign" in "Developer ID"*) harden="$harden --timestamp" ;; esac
 if [ -n "$feed" ]; then
     plist="$app/Contents/Info.plist"
     plutil -insert SUFeedURL -string "$feed" "$plist"
@@ -51,8 +55,10 @@ if [ -n "$feed" ]; then
     cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
     inner="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
     for part in "$inner"/XPCServices/*.xpc "$inner/Autoupdate" "$inner/Updater.app" "$app/Contents/Frameworks/Sparkle.framework"; do
-        codesign --force --preserve-metadata=entitlements --sign "$sign" "$part"
+        # shellcheck disable=SC2086  # several options or none
+        codesign --force $harden --preserve-metadata=entitlements --sign "$sign" "$part"
     done
 fi
-codesign --force --sign "$sign" "$app"
+# shellcheck disable=SC2086
+codesign --force $harden --sign "$sign" "$app"
 echo "built $app $version"

@@ -1,0 +1,105 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  # A rehearsal: everything but publishing.
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BLOODSCREEN_FEED: https://danielgtmn.github.io/BloodScreen/appcast.xml
+      BLOODSCREEN_UPDATE_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+      BLOODSCREEN_NOTARY_KEY_ID: ${{ vars.NOTARY_KEY_ID }}
+      BLOODSCREEN_NOTARY_ISSUER: ${{ vars.NOTARY_ISSUER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but package.blood says $version."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BLOODSCREEN_DOWNLOADS=https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/" >> "$GITHUB_ENV"
+      - run: scripts/install-blood.sh
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - name: Unlock the keys
+        env:
+          P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          SPARKLE_KEY: ${{ secrets.SPARKLE_KEY }}
+        run: |
+          umask 077
+          keys="$RUNNER_TEMP/keys"
+          mkdir "$keys"
+          printf %s "$P12" | base64 -d > "$keys/id.p12"
+          printf '%s\n' "$NOTARY_KEY" > "$keys/notary.p8"
+          printf %s "$SPARKLE_KEY" > "$keys/sparkle.key"
+          keychain="$keys/release.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$keys/id.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$keys/id.p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "::error::The signing certificate is missing or expired."; exit 1; }
+          echo "BLOODSCREEN_SIGN=$identity" >> "$GITHUB_ENV"
+          echo "BLOODSCREEN_NOTARY_KEY=$keys/notary.p8" >> "$GITHUB_ENV"
+          echo "BLOODSCREEN_KEY_FILE=$keys/sparkle.key" >> "$GITHUB_ENV"
+      - name: Fetch the last versions, for small updates
+        run: |
+          mkdir -p build/release
+          [ ! -f docs/appcast.xml ] || cp docs/appcast.xml build/release/
+          gh release list --exclude-drafts --exclude-pre-releases --limit 3 --json tagName --jq '.[].tagName' | while read -r tag; do
+            [ "$tag" = "v$VERSION" ] || gh release download "$tag" --pattern 'BloodScreen-*.zip' --dir build/release
+          done
+      - name: Build, sign and notarise
+        run: scripts/release.sh
+      - name: Keep the rehearsal's result
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BloodScreen-${{ env.VERSION }}
+          path: build/release
+          retention-days: 7
+      - name: Publish
+        if: github.ref_type == 'tag'
+        run: |
+          cd build/release
+          # Under a fixed name as well, so a link to the latest download never changes.
+          cp "BloodScreen-$VERSION.zip" BloodScreen.zip
+          set -- "BloodScreen-$VERSION.zip" BloodScreen.zip
+          for delta in "BloodScreen$VERSION-"*.delta; do [ ! -f "$delta" ] || set -- "$@" "$delta"; done
+          gh release create "v$VERSION" --verify-tag --title "BloodScreen $VERSION" --notes-file "BloodScreen-$VERSION.md" "$@"
+      - name: Tell installed apps
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch origin main
+          git checkout -B main origin/main
+          cp build/release/appcast.xml docs/appcast.xml
+          git add docs/appcast.xml
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "List version $VERSION for updates"
+          git push origin main
+      - name: Forget the keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/keys/release.keychain-db" || true
+          rm -rf "$RUNNER_TEMP/keys"
