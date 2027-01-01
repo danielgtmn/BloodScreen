@@ -233,6 +233,22 @@ pub extern service Ui {
     @objc("subtype") fn subtype(event: Obj) -> i16
     @objc("data1") fn data_of(event: Obj) -> i64
 
+    @objc("performSelector:withObject:afterDelay:") fn later(o: Obj, action: Sel, value: Obj, seconds: f64)
+    @objc("setName:") fn set_name(plan: Obj, name: Obj)
+    @objc("setMaxPixelsWide:") fn set_most_wide(plan: Obj, pixels: u32)
+    @objc("setMaxPixelsHigh:") fn set_most_high(plan: Obj, pixels: u32)
+    @objc("setVendorID:") fn set_vendor(plan: Obj, id: u32)
+    @objc("setProductID:") fn set_product(plan: Obj, id: u32)
+    @objc("setSerialNum:") fn set_serial(plan: Obj, id: u32)
+    @objc("setSizeInMillimeters:") fn set_millimeters(plan: Obj, move size: Point)
+    @objc("setQueue:") fn set_queue(plan: Obj, queue: Obj)
+    @objc("initWithDescriptor:") fn init_display(display: Obj, plan: Obj) -> Option<Obj>
+    @objc("initWithWidth:height:refreshRate:") fn init_mode(mode: Obj, width: u32, height: u32, rate: f64) -> Obj
+    @objc("setHiDPI:") fn set_fine(settings: Obj, factor: u32)
+    @objc("setModes:") fn set_modes(settings: Obj, modes: Obj)
+    @objc("applySettings:") fn apply(display: Obj, settings: Obj) -> bool
+    @objc("displayID") fn display_id(display: Obj) -> u32
+
     @objc("setAccessibilityLabel:") fn set_accessibility_label(o: Obj, label: Obj)
     @objc("setAccessibilityElement:") fn set_accessible(o: Obj, on: bool)
     @objc("setAccessibilityRole:") fn set_role(o: Obj, role: Obj)

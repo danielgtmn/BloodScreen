@@ -28,6 +28,7 @@ pub fn online() -> Vec<Display> needs { bloodscreen.native.Cg } {
     if bloodscreen.native.Cg.online(32, mut ids, mut count) != 0 { return out }
     for i in 0..count.to_u64() {
         let id = ids[i]
+        if bloodscreen.native.Cg.vendor(id) == bloodscreen.sharp.VENDOR { continue }
         out.push(Display {
             id
             builtin: bloodscreen.native.Cg.builtin(id) != 0
@@ -111,6 +112,71 @@ pub fn switch_to(id: u32, mode: i32, lasting: Lasting) needs { bloodscreen.nativ
     }
     let done = bloodscreen.native.Cg.complete(config, if lasting == .ForGood { 2 } else { 1 })
     if done != 0 { fail .Refused(done) }
+}
+
+/// Where a display stands.
+@derive(Copy, Eq, Show)
+pub struct Spot { pub id: u32, pub x: i32, pub y: i32 }
+
+pub fn spots() -> Vec<Spot> needs { bloodscreen.native.Cg } {
+    let out: Vec<Spot> = []
+    for d in online() {
+        let b = bloodscreen.native.Cg.bounds(d.id)
+        out.push(Spot { id: d.id, x: b.x.to_i32(), y: b.y.to_i32() })
+    }
+    out
+}
+
+/// Makes display `id` show `source` in `mode` and puts every display where `at` says, `source` in
+/// the place of `id`. Like every mirroring here it ends with the app.
+pub fn mirror(id: u32, source: u32, mode: i32, at: Vec<Spot>) needs { bloodscreen.native.Cf, bloodscreen.native.Cg } fails { SwitchError } {
+    let list = copy_modes(source)
+    if list == 0 { fail .UnknownMode }
+    defer bloodscreen.native.Cf.release(list)
+    let found: u64 = 0
+    for i in 0..bloodscreen.native.Cf.array_len(list) {
+        let m = bloodscreen.native.Cf.array_at(list, i)
+        if bloodscreen.native.Cg.mode_id(m) == mode { found = m }
+    }
+    if found == 0 { fail .UnknownMode }
+    let config: u64 = 0
+    let began = bloodscreen.native.Cg.begin(mut config)
+    if began != 0 { fail .Refused(began) }
+    // The mirroring comes first: until then two displays claim one place, and macOS would move
+    // one away. Naming everyone's place keeps the main display and its neighbours where they are.
+    let steps: [i32; 2] = [
+        bloodscreen.native.Cg.configure(config, source, found, 0),
+        bloodscreen.native.Cg.mirror(config, id, source),
+    ]
+    for s in steps {
+        if s != 0 {
+            let _ = bloodscreen.native.Cg.cancel(config)
+            fail .Refused(s)
+        }
+    }
+    let done = bloodscreen.native.Cg.complete(config, 0)
+    if done != 0 { fail .Refused(done) }
+    // A step of its own: macOS settles the places anew after mirroring and would drop these.
+    let after: Vec<Spot> = []
+    for s in at { after.push(if s.id == id { Spot { id: source, ..s } } else { s }) }
+    arrange(after)
+}
+
+/// Puts displays where `at` says. The one at 0, 0 is the main display.
+priv fn arrange(at: Vec<Spot>) needs { bloodscreen.native.Cg } {
+    let config: u64 = 0
+    if bloodscreen.native.Cg.begin(mut config) != 0 { return }
+    for s in at { let _ = bloodscreen.native.Cg.place(config, s.id, s.x, s.y) }
+    let _ = bloodscreen.native.Cg.complete(config, 0)
+}
+
+/// Ends the mirroring of `id` and puts it at `x`, `y`.
+pub fn part(id: u32, x: i32, y: i32) needs { bloodscreen.native.Cg } {
+    let config: u64 = 0
+    if bloodscreen.native.Cg.begin(mut config) != 0 { return }
+    let _ = bloodscreen.native.Cg.mirror(config, id, 0)
+    let _ = bloodscreen.native.Cg.place(config, id, x, y)
+    let _ = bloodscreen.native.Cg.complete(config, 0)
 }
 
 /// What a resolution menu shows: one entry per distinct size, rate and sharpness, largest first.

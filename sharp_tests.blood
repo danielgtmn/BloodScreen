@@ -1,0 +1,24 @@
+namespace bloodscreen.sharp
+
+test "an ultrawide gets sharp sizes in its own shape" {
+    let s = sizes(3440, 1440, 1720)
+    assert s.len() == 6
+    assert s[0] == Size { width: 3440, height: 1440 }
+    assert s[2] == Size { width: 2752, height: 1152 }
+    for x in s { assert x.width % 8 == 0 && x.height % 2 == 0 && x.width * 2 <= 7680 }
+}
+
+test "a 4K monitor already has sharp sizes from macOS" {
+    assert sizes(3840, 2160, 3008).is_empty()
+    assert sizes(0, 0, 0).is_empty()
+}
+
+test "sizes beyond what the chip drives are left out" {
+    for x in sizes(5120, 1440, 2560) { assert x.width <= 3840 }
+    assert !sizes(5120, 1440, 2560).is_empty()
+}
+
+test "a place survives being kept as one number" {
+    assert unpack_spot(7, pack_spot(-1728, 323)) == bloodscreen.display.Spot { id: 7, x: -1728, y: 323 }
+    assert unpack_spot(7, pack_spot(0, -1440)) == bloodscreen.display.Spot { id: 7, x: 0, y: -1440 }
+}

@@ -182,18 +182,44 @@ priv fn add_level(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32,
     bloodscreen.ui.Ui.set_tag(value, pack_tag(id, code + VALUE_TAG))
 }
 
-priv fn add_modes(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, modes: Vec<bloodscreen.display.Mode>) needs { bloodscreen.ui.Ui } {
+priv fn add_section(menu: bloodscreen.ui.Obj, title: str) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
+    bloodscreen.ui.Ui.add_item(menu, bloodscreen.ui.Ui.section(bloodscreen.ui.Ui.class(c"NSMenuItem"), t))
+    bloodscreen.ui.Ui.release(t)
+}
+
+priv fn add_choice(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, title: str, tag: i64) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
     let key = bloodscreen.ui.text("")
-    for m in modes {
-        let t = bloodscreen.ui.text(mode_title(m))
-        let item = bloodscreen.ui.Ui.init_item(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSMenuItem")), t, .Some(bloodscreen.ui.Ui.sel(c"bloodscreenMode:")), key)
-        bloodscreen.ui.Ui.set_target(item, target)
-        bloodscreen.ui.Ui.set_tag(item, pack_tag(id, m.id))
-        bloodscreen.ui.Ui.add_item(menu, item)
-        bloodscreen.ui.Ui.release(item)
-        bloodscreen.ui.Ui.release(t)
-    }
+    let item = bloodscreen.ui.Ui.init_item(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSMenuItem")), t, .Some(bloodscreen.ui.Ui.sel(c"bloodscreenMode:")), key)
+    bloodscreen.ui.Ui.set_target(item, target)
+    bloodscreen.ui.Ui.set_tag(item, tag)
+    bloodscreen.ui.Ui.add_item(menu, item)
+    bloodscreen.ui.Ui.release(item)
     bloodscreen.ui.Ui.release(key)
+    bloodscreen.ui.Ui.release(t)
+}
+
+priv fn add_modes(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, modes: Vec<bloodscreen.display.Mode>) needs { bloodscreen.ui.Ui } {
+    for m in modes { add_choice(menu, target, mode_title(m), pack_tag(id, m.id)) }
+}
+
+/// The resolutions macOS knows, with the one in use picked.
+priv fn add_standard(popup: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, all: Vec<bloodscreen.display.Mode>, current: Option<bloodscreen.display.Mode>) needs { bloodscreen.ui.Ui } {
+    let menu = bloodscreen.ui.Ui.menu(popup)
+    add_modes(menu, target, id, bloodscreen.display.choices(all, true))
+    let hidden = bloodscreen.display.choices(all, false)
+    if !hidden.is_empty() {
+        bloodscreen.ui.Ui.add_item(menu, bloodscreen.ui.Ui.separator(bloodscreen.ui.Ui.class(c"NSMenuItem")))
+        add_section(menu, "Hidden by macOS")
+        add_modes(menu, target, id, hidden)
+    }
+    let .Some(now) = current else { return }
+    for m in all {
+        if m.width == now.width && m.height == now.height && m.hertz == now.hertz && m.sharp() == now.sharp() {
+            if bloodscreen.ui.Ui.select_tag(popup, pack_tag(id, m.id)) { return }
+        }
+    }
 }
 
 priv fn add_resolution(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, all: Vec<bloodscreen.display.Mode>, current: Option<bloodscreen.display.Mode>, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui } {
@@ -203,21 +229,19 @@ priv fn add_resolution(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id:
         bloodscreen.ui.Ui.set_font(popup, bloodscreen.ui.Ui.digits(bloodscreen.ui.Ui.class(c"NSFont"), 12.0, 0.0))
     }
     let menu = bloodscreen.ui.Ui.menu(popup)
-    add_modes(menu, target, id, bloodscreen.display.choices(all, true))
-    let hidden = bloodscreen.display.choices(all, false)
-    if !hidden.is_empty() {
-        let title = bloodscreen.ui.text("Hidden by macOS")
+    let sharp = bloodscreen.sharp.choices(target, id, all)
+    if !sharp.is_empty() {
+        add_section(menu, "Sharper text")
+        for s in sharp { add_choice(menu, target, bloodscreen.sharp.title(s), pack_tag(id, bloodscreen.sharp.CHOICE + s.width.to_i32())) }
         bloodscreen.ui.Ui.add_item(menu, bloodscreen.ui.Ui.separator(bloodscreen.ui.Ui.class(c"NSMenuItem")))
-        bloodscreen.ui.Ui.add_item(menu, bloodscreen.ui.Ui.section(bloodscreen.ui.Ui.class(c"NSMenuItem"), title))
-        bloodscreen.ui.Ui.release(title)
-        add_modes(menu, target, id, hidden)
+        add_section(menu, "Standard")
     }
-    if current is .Some(now) {
-        for m in all {
-            if m.width == now.width && m.height == now.height && m.hertz == now.hertz && m.sharp() == now.sharp() {
-                if bloodscreen.ui.Ui.select_tag(popup, pack_tag(id, m.id)) { break }
-            }
-        }
+    if bloodscreen.sharp.active(target, id) is .Some(width) {
+        // macOS lists other modes for now; the full choice is back with the standard picture.
+        if bloodscreen.sharp.former(target, id) is .Some(mode) { add_choice(menu, target, "Turn off sharper text", pack_tag(id, mode)) }
+        let _ = bloodscreen.ui.Ui.select_tag(popup, pack_tag(id, bloodscreen.sharp.CHOICE + width.to_i32()))
+    } else {
+        add_standard(popup, target, id, all, current)
     }
     let name = bloodscreen.ui.text("Resolution")
     bloodscreen.ui.Ui.set_tag(popup, pack_tag(id, RESOLUTION_TAG))
@@ -883,6 +907,7 @@ pub fn screens_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _note
     provide { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         if bloodscreen.ui.number(this, c"demo") > 0 { return }
         bloodscreen.levels.refresh(this)
+        bloodscreen.sharp.tend(this)
         bloodscreen.veil.refit(this)
         bloodscreen.confirm.settle(this)
         refresh_open(this)
@@ -897,7 +922,7 @@ pub fn toggle(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, button: bloods
     }
 }
 
-priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap } {
+priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks } {
     let panel = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSObject"), c"BloodScreenPanel", 0)
     bloodscreen.ui.add_number_field(panel, c"popover")
     bloodscreen.ui.add_number_field(panel, c"picked")
@@ -913,6 +938,7 @@ priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Ca
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationWillTerminate:"), Callbacks.quitting(), c"v@:@")
     bloodscreen.confirm.add_methods(panel)
     bloodscreen.keys.add_methods(panel)
+    bloodscreen.sharp.add_methods(panel)
     bloodscreen.pour.add_methods(panel)
     bloodscreen.tour.add_methods(panel)
     bloodscreen.pour.define_class()
@@ -949,7 +975,7 @@ pub struct Launch {
 }
 
 /// Shows the icon and runs until the user quits.
-pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap } {
+pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks } {
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let _ = bloodscreen.ui.Ui.set_activation_policy(app, 1)
     define_classes()
@@ -988,6 +1014,8 @@ pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf,
     bloodscreen.ui.Ui.set_delegate(app, panel)
     bloodscreen.levels.start(panel)
     bloodscreen.veil.start(panel)
+    bloodscreen.sharp.start(panel)
+    if how.samples == 0 { bloodscreen.sharp.tend(panel) }
     if how.samples == 0 { bloodscreen.levels.refresh(panel) }
     if how.samples == 0 && bloodscreen.settings.keys_wanted() { bloodscreen.keys.turn(panel, .On) }
     // Made-up displays are for looking at the panel and leave a real first launch untouched.

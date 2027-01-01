@@ -27,21 +27,51 @@ pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbac
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAskTick:"), Callbacks.tick(), c"v@:@")
 }
 
+/// What a display uses now: one of its modes, or a sharp size.
+priv fn now(panel: bloodscreen.ui.Obj, id: u32) -> Option<i32> needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    if bloodscreen.sharp.active(panel, id) is .Some(width) { return .Some(bloodscreen.sharp.CHOICE + width.to_i32()) }
+    if bloodscreen.display.current(id) is .Some(m) { .Some(m.id) } else { .None }
+}
+
+priv fn use_choice(panel: bloodscreen.ui.Obj, id: u32, choice: i32, lasting: bloodscreen.display.Lasting) -> bool needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if choice < bloodscreen.sharp.CHOICE {
+        bloodscreen.sharp.off(panel, id)
+        let done = (try bloodscreen.display.switch_to(id, choice, lasting)) is .Ok(_)
+        if done && lasting == .ForGood { remember(panel, id, 0) }
+        return done
+    }
+    let width = (choice - bloodscreen.sharp.CHOICE).to_u64()
+    if lasting == .ForGood {
+        // It is in use already; only the next start needs to know.
+        remember(panel, id, width)
+        return true
+    }
+    for s in bloodscreen.desk.gather(panel, .None) {
+        if s.id != id { continue }
+        for d in bloodscreen.display.online() { if d.id == id { return bloodscreen.sharp.on(panel, d, width, s.name) } }
+    }
+    false
+}
+
+priv fn remember(panel: bloodscreen.ui.Obj, id: u32, width: u64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    for s in bloodscreen.desk.gather(panel, .None) { if s.id == id { bloodscreen.settings.keep_sharp(s.key, width) } }
+}
+
 /// Switches a display and asks. A second change before the answer still goes back to the
 /// resolution from before the first.
-pub fn try_out(panel: bloodscreen.ui.Obj, id: u32, mode: i32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+pub fn try_out(panel: bloodscreen.ui.Obj, id: u32, choice: i32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(panel, c"ask_left") > 0 && bloodscreen.ui.number(panel, c"ask_display").to_u32() != id { go_back(panel) }
-    let .Some(now) = bloodscreen.display.current(id) else { return }
-    if now.id == mode { return }
-    let before = if bloodscreen.ui.number(panel, c"ask_left") > 0 { bloodscreen.ui.number(panel, c"ask_before") } else { now.id.to_u64() }
-    if (try bloodscreen.display.switch_to(id, mode, .UntilLogout)) is .Err(_) {
+    let .Some(old) = now(panel, id) else { return }
+    if old == choice { return }
+    let before = if bloodscreen.ui.number(panel, c"ask_left") > 0 { bloodscreen.ui.number(panel, c"ask_before") } else { old.to_u64() }
+    if !use_choice(panel, id, choice, .UntilLogout) {
         bloodscreen.menubar.inform(c"This resolution couldn't be used.")
         return
     }
     close(panel)
     bloodscreen.ui.set_number(panel, c"ask_display", id.to_u64())
     bloodscreen.ui.set_number(panel, c"ask_before", before)
-    bloodscreen.ui.set_number(panel, c"ask_new", mode.to_u64())
+    bloodscreen.ui.set_number(panel, c"ask_new", choice.to_u64())
     bloodscreen.ui.set_number(panel, c"ask_left", SECONDS)
     show(panel, id)
 }
@@ -109,7 +139,7 @@ priv fn close(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
 pub fn go_back(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(panel, c"ask_left") == 0 { return }
     close(panel)
-    if (try bloodscreen.display.switch_to(bloodscreen.ui.number(panel, c"ask_display").to_u32(), bloodscreen.ui.number(panel, c"ask_before").to_i32(), .UntilLogout)) is .Err(_) {
+    if !use_choice(panel, bloodscreen.ui.number(panel, c"ask_display").to_u32(), bloodscreen.ui.number(panel, c"ask_before").to_i32(), .UntilLogout) {
         bloodscreen.menubar.inform(c"The previous resolution couldn't be restored.")
     }
 }
@@ -118,7 +148,7 @@ pub fn go_back(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen
 pub fn confirm_keep(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
     provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         close(this)
-        if (try bloodscreen.display.switch_to(bloodscreen.ui.number(this, c"ask_display").to_u32(), bloodscreen.ui.number(this, c"ask_new").to_i32(), .ForGood)) is .Err(_) {
+        if !use_choice(this, bloodscreen.ui.number(this, c"ask_display").to_u32(), bloodscreen.ui.number(this, c"ask_new").to_i32(), .ForGood) {
             bloodscreen.menubar.inform(c"This resolution lasts only until you log out.")
         }
     }
@@ -139,7 +169,7 @@ pub fn confirm_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _timer: 
         }
         bloodscreen.ui.set_number(this, c"ask_left", left - 1)
         // The displays have come to rest by now; later the user may have moved it.
-        if left + 2 > SECONDS { settle(this) }
+        if left + 4 > SECONDS { settle(this) }
         if bloodscreen.ui.object(this, c"ask_label") is .Some(label) {
             let t = bloodscreen.ui.text(words(left - 1))
             bloodscreen.ui.Ui.set_text(label, t)

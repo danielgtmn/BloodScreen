@@ -1,0 +1,216 @@
+/// Sharper text on monitors that macOS only offers it on at half size. The app adds a display that
+/// exists only in memory, draws twice as finely, and lets the monitor show it scaled down. macOS
+/// undoes all of it the moment the app ends.
+namespace bloodscreen.sharp
+
+/// Marks the app's own displays, which are never listed.
+pub const VENDOR: u32 = 45325
+/// Tag values from here on are sharp sizes: this plus the width.
+pub const CHOICE: i32 = 500000
+/// The widest picture Apple's chips reliably drive.
+priv const WIDEST: u64 = 7680
+/// Keeps the size in use in the same table as the levels.
+priv const SIZE_CODE: u8 = 210
+/// The monitor's own width, height and mode from before, as macOS tells others meanwhile.
+priv const WIDTH_CODE: u8 = 211
+priv const HEIGHT_CODE: u8 = 212
+priv const MODE_CODE: u8 = 213
+/// Where each display stood before: macOS rearranges them when the app's display turns up.
+priv const SPOT_CODE: u8 = 214
+
+pub fn pack_spot(x: i32, y: i32) -> u64 { ((x.to_i64() + 1048576).to_u64() << 32) | (y.to_i64() + 1048576).to_u64() }
+pub fn unpack_spot(id: u32, raw: u64) -> bloodscreen.display.Spot {
+    bloodscreen.display.Spot { id, x: ((raw >> 32).to_i64() - 1048576).to_i32(), y: ((raw & 4294967295).to_i64() - 1048576).to_i32() }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Size { pub width: u64, pub height: u64 }
+
+pub extern service Callbacks { @c_symbol("bloodscreen_sharp_mirror") fn mirror() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()> }
+
+/// The sizes worth offering on a monitor of `width` x `height` pixels, largest first. None where
+/// macOS has sharp ones of its own, of which the widest is `own`.
+pub fn sizes(width: u64, height: u64, own: u64) -> Vec<Size> {
+    let out: Vec<Size> = []
+    if width == 0 || own * 10 > width * 6 { return out }
+    let parts: [u64; 6] = [100, 90, 80, 75, 70, 60]
+    for p in parts {
+        // Widths in steps of 8 keep both sides whole pixels.
+        let w = width * p / 100 / 8 * 8
+        let h = (w * height + width / 2) / width / 2 * 2
+        if w * 2 <= WIDEST { out.push(Size { width: w, height: h }) }
+    }
+    out
+}
+
+/// The sharp sizes to choose from on a display whose modes are `modes`.
+pub fn choices(panel: bloodscreen.ui.Obj, id: u32, modes: Vec<bloodscreen.display.Mode>) -> Vec<Size> needs { bloodscreen.ui.Ui } {
+    if active(panel, id) is .None { return offered(modes) }
+    sizes(bloodscreen.levels.kept(panel, c"levels", id, WIDTH_CODE) ?? 0, bloodscreen.levels.kept(panel, c"levels", id, HEIGHT_CODE) ?? 0, 0)
+}
+
+/// The resolution a sharp display had before.
+pub fn former(panel: bloodscreen.ui.Obj, id: u32) -> Option<i32> needs { bloodscreen.ui.Ui } {
+    if bloodscreen.levels.kept(panel, c"levels", id, MODE_CODE) is .Some(m) { .Some(m.to_i32()) } else { .None }
+}
+
+priv fn offered(modes: Vec<bloodscreen.display.Mode>) -> Vec<Size> {
+    let width: u64 = 0
+    let height: u64 = 0
+    let own: u64 = 0
+    for m in modes {
+        if !m.listed { continue }
+        if m.pixel_width > width {
+            width = m.pixel_width
+            height = m.pixel_height
+        }
+        if m.sharp() && m.width > own { own = m.width }
+    }
+    sizes(width, height, own)
+}
+
+pub fn title(s: Size) -> str { "${s.width} × ${s.height} (sharp)" }
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    bloodscreen.ui.add_number_field(panel, c"sharps")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenMirror:"), Callbacks.mirror(), c"v@:@")
+}
+
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } { bloodscreen.ui.set_object(panel, c"sharps", bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary"))) }
+
+/// The width of the sharp size a display uses, or nothing.
+pub fn active(panel: bloodscreen.ui.Obj, id: u32) -> Option<u64> needs { bloodscreen.ui.Ui } { bloodscreen.levels.kept(panel, c"levels", id, SIZE_CODE) }
+
+priv fn key_of(id: u32) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.boxed(bloodscreen.ui.Ui.class(c"NSNumber"), id.to_u64()) }
+
+/// The app's display that `id` shows, or 0.
+priv fn source(panel: bloodscreen.ui.Obj, id: u32) -> u32 needs { bloodscreen.ui.Ui } {
+    let .Some(all) = bloodscreen.ui.object(panel, c"sharps") else { return 0 }
+    if bloodscreen.ui.Ui.entry(all, key_of(id)) is .Some(v) { bloodscreen.ui.Ui.display_id(v) } else { 0 }
+}
+
+/// Gives a display a sharp size. The picture follows a moment later, once macOS knows the new
+/// display.
+pub fn on(panel: bloodscreen.ui.Obj, d: bloodscreen.display.Display, width: u64, name: str) -> bool needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let .Some(all) = bloodscreen.ui.object(panel, c"sharps") else { return false }
+    let modes = bloodscreen.display.modes(d.id)
+    let list = choices(panel, d.id, modes)
+    let known = false
+    for s in list { if s.width == width { known = true } }
+    if !known { return false }
+    for s in bloodscreen.display.spots() { bloodscreen.levels.keep(panel, c"levels", s.id, SPOT_CODE, .Some(pack_spot(s.x, s.y))) }
+    if source(panel, d.id) == 0 {
+        let .Some(made) = create(d, list, name) else { return false }
+        bloodscreen.ui.Ui.put(all, made, key_of(d.id))
+        bloodscreen.ui.Ui.release(made)
+        let wide: u64 = 0
+        let high: u64 = 0
+        for m in modes {
+            if m.listed && m.pixel_width > wide {
+                wide = m.pixel_width
+                high = m.pixel_height
+            }
+        }
+        bloodscreen.levels.keep(panel, c"levels", d.id, WIDTH_CODE, .Some(wide))
+        bloodscreen.levels.keep(panel, c"levels", d.id, HEIGHT_CODE, .Some(high))
+        if bloodscreen.display.current(d.id) is .Some(m) { bloodscreen.levels.keep(panel, c"levels", d.id, MODE_CODE, .Some(m.id.to_u64())) }
+    }
+    bloodscreen.levels.keep(panel, c"levels", d.id, SIZE_CODE, .Some(width))
+    bloodscreen.ui.Ui.later(panel, bloodscreen.ui.Ui.sel(c"bloodscreenMirror:"), key_of(d.id), 0.7)
+    true
+}
+
+priv fn create(d: bloodscreen.display.Display, list: Vec<Size>, name: str) -> Option<bloodscreen.ui.Obj> needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let plan = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"CGVirtualDisplayDescriptor"))
+    defer bloodscreen.ui.Ui.release(plan)
+    let t = bloodscreen.ui.text(name)
+    bloodscreen.ui.Ui.set_name(plan, t)
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.set_most_wide(plan, (list[0].width * 2).to_u32())
+    bloodscreen.ui.Ui.set_most_high(plan, (list[0].height * 2).to_u32())
+    bloodscreen.ui.Ui.set_vendor(plan, VENDOR)
+    bloodscreen.ui.Ui.set_product(plan, d.model & 65535)
+    // The same monitor gets the same display each time, so macOS remembers its place.
+    bloodscreen.ui.Ui.set_serial(plan, d.serial ^ d.vendor)
+    bloodscreen.ui.Ui.set_millimeters(plan, bloodscreen.native.Cg.millimeters(d.id))
+    if bloodscreen.ui.Ui.delegate(bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))) is .Some(panel) {
+        if bloodscreen.ui.object(panel, c"queue") is .Some(queue) { bloodscreen.ui.Ui.set_queue(plan, queue) }
+    }
+    let .Some(made) = bloodscreen.ui.Ui.init_display(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"CGVirtualDisplay")), plan) else { return .None }
+    let rate = if bloodscreen.display.current(d.id) is .Some(m) { m.hertz.to_f64() } else { 60.0 }
+    let modes = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableArray"))
+    for s in list {
+        let mode = bloodscreen.ui.Ui.init_mode(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"CGVirtualDisplayMode")), s.width.to_u32(), s.height.to_u32(), rate)
+        bloodscreen.ui.Ui.append(modes, mode)
+        bloodscreen.ui.Ui.release(mode)
+    }
+    let settings = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"CGVirtualDisplaySettings"))
+    bloodscreen.ui.Ui.set_fine(settings, 1)
+    bloodscreen.ui.Ui.set_modes(settings, modes)
+    let fine = bloodscreen.ui.Ui.apply(made, settings)
+    bloodscreen.ui.Ui.release(settings)
+    bloodscreen.ui.Ui.release(modes)
+    if fine { return .Some(made) }
+    bloodscreen.ui.Ui.release(made)
+    .None
+}
+
+/// Lets the monitor show the app's display in the size asked for, in the monitor's old place.
+@c_fn("bloodscreen_sharp_mirror")
+pub fn sharp_mirror(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, boxed: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let id = bloodscreen.ui.Ui.unboxed(boxed).to_u32()
+        let from_id = source(this, id)
+        let .Some(width) = active(this, id) else { return }
+        if from_id == 0 { return }
+        let at: Vec<bloodscreen.display.Spot> = []
+        for s in bloodscreen.display.spots() {
+            if bloodscreen.levels.kept(this, c"levels", s.id, SPOT_CODE) is .Some(raw) { at.push(unpack_spot(s.id, raw)) } else { at.push(s) }
+        }
+        let wanted: i32 = -1
+        for m in bloodscreen.display.modes(from_id) { if m.width == width && m.sharp() { wanted = m.id } }
+        if wanted >= 0 {
+            let done = try bloodscreen.display.mirror(id, from_id, wanted, at)
+            if done is .Ok(_) { return }
+        }
+        off(this, id)
+        bloodscreen.menubar.inform(c"This resolution couldn't be used.")
+    }
+}
+
+/// Lets a display show its own picture again.
+pub fn off(panel: bloodscreen.ui.Obj, id: u32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    bloodscreen.levels.keep(panel, c"levels", id, SIZE_CODE, .None)
+    let .Some(all) = bloodscreen.ui.object(panel, c"sharps") else { return }
+    if source(panel, id) == 0 { return }
+    // Ending the mirroring first keeps windows from being moved to another display.
+    let place = bloodscreen.native.Cg.bounds(id)
+    bloodscreen.display.part(id, place.x.to_i32(), place.y.to_i32())
+    bloodscreen.ui.Ui.drop_entry(all, key_of(id))
+}
+
+/// Takes away displays whose monitor left, and gives monitors that came the size kept for them.
+pub fn tend(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    let .Some(all) = bloodscreen.ui.object(panel, c"sharps") else { return }
+    let online = bloodscreen.display.online()
+    let keys = bloodscreen.ui.Ui.keys(all)
+    for i in 0..bloodscreen.ui.Ui.count(keys) {
+        let id = bloodscreen.ui.Ui.unboxed(bloodscreen.ui.Ui.at(keys, i)).to_u32()
+        let there = false
+        for d in online { if d.id == id { there = true } }
+        if !there {
+            bloodscreen.levels.keep(panel, c"levels", id, SIZE_CODE, .None)
+            bloodscreen.ui.Ui.drop_entry(all, key_of(id))
+        }
+    }
+    for s in bloodscreen.desk.gather(panel, .None) {
+        let width = bloodscreen.settings.sharp_width(s.key)
+        if width == 0 || active(panel, s.id) is .Some(_) { continue }
+        for d in online {
+            // Only once per connection: what failed or was changed since stays as it is.
+            if d.id != s.id || bloodscreen.levels.kept(panel, c"sent", d.id, SIZE_CODE) is .Some(_) { continue }
+            bloodscreen.levels.keep(panel, c"sent", d.id, SIZE_CODE, .Some(1))
+            let _ = on(panel, d, width, s.name)
+        }
+    }
+}

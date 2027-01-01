@@ -54,13 +54,14 @@ pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Queue } {
     bloodscreen.ui.set_object(panel, c"sent", bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary")))
 }
 
-priv fn kept(panel: bloodscreen.ui.Obj, table: std.ffi.CStr, id: u32, code: u8) -> Option<u64> needs { bloodscreen.ui.Ui } {
+/// A value kept for a display, in "levels" or in "sent", which holds what is under way.
+pub fn kept(panel: bloodscreen.ui.Obj, table: std.ffi.CStr, id: u32, code: u8) -> Option<u64> needs { bloodscreen.ui.Ui } {
     let .Some(t) = bloodscreen.ui.object(panel, table) else { return .None }
     let numbers = bloodscreen.ui.Ui.class(c"NSNumber")
     if bloodscreen.ui.Ui.entry(t, bloodscreen.ui.Ui.boxed(numbers, pack(Note { display: id, code, value: 0, change: false }))) is .Some(value) { .Some(bloodscreen.ui.Ui.unboxed(value)) } else { .None }
 }
 
-priv fn keep(panel: bloodscreen.ui.Obj, table: std.ffi.CStr, id: u32, code: u8, value: Option<u64>) needs { bloodscreen.ui.Ui } {
+pub fn keep(panel: bloodscreen.ui.Obj, table: std.ffi.CStr, id: u32, code: u8, value: Option<u64>) needs { bloodscreen.ui.Ui } {
     let .Some(t) = bloodscreen.ui.object(panel, table) else { return }
     let numbers = bloodscreen.ui.Ui.class(c"NSNumber")
     let key = bloodscreen.ui.Ui.boxed(numbers, pack(Note { display: id, code, value: 0, change: false }))

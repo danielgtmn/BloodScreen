@@ -16,7 +16,7 @@ pub struct Shown {
 pub struct Reading { pub control: bloodscreen.ddc.Control, pub percent: u64 }
 
 /// What macOS calls a display, without asking the display itself.
-priv fn name_of(d: bloodscreen.display.Display) -> str needs { bloodscreen.ui.Ui } {
+priv fn name_of(d: bloodscreen.display.Display) -> str needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
     if d.builtin { return "Built-in display" }
     if bloodscreen.veil.screen_of(d.id) is .Some(s) { return bloodscreen.ui.words(bloodscreen.ui.Ui.screen_name(s)) }
     "External display"
@@ -105,7 +105,7 @@ pub fn summary(s: Shown) -> str {
     let out = bloodscreen.menubar.control_name(s.levels[0].control)
     for i in 1..n {
         out.push(if i + 1 == n { " and " } else { ", " })
-        out.push(std.text.ascii_lower_str(bloodscreen.menubar.control_name(s.levels[i].control)))
+        out.push(if s.levels[i].control == .Boost { "extra brightness" } else { std.text.ascii_lower_str(bloodscreen.menubar.control_name(s.levels[i].control)) })
     }
     out
 }

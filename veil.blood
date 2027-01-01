@@ -31,8 +31,10 @@ priv fn key_of(id: u32, c: bloodscreen.ddc.Control) -> bloodscreen.ui.Obj needs 
     bloodscreen.ui.Ui.boxed(bloodscreen.ui.Ui.class(c"NSNumber"), id.to_u64() * 256 + bloodscreen.ddc.code(c).to_u64())
 }
 
-/// The system's entry for a display, which mirrored ones don't have.
-pub fn screen_of(id: u32) -> Option<bloodscreen.ui.Obj> needs { bloodscreen.ui.Ui } {
+/// The system's entry for a display; for one that shows another, the other's.
+pub fn screen_of(display: u32) -> Option<bloodscreen.ui.Obj> needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
+    let source = bloodscreen.native.Cg.shows(display)
+    let id = if source == 0 { display } else { source }
     let screens = bloodscreen.ui.Ui.screens(bloodscreen.ui.Ui.class(c"NSScreen"))
     let key = bloodscreen.ui.text("NSScreenNumber")
     defer bloodscreen.ui.Ui.release(key)
@@ -44,7 +46,7 @@ pub fn screen_of(id: u32) -> Option<bloodscreen.ui.Obj> needs { bloodscreen.ui.U
 }
 
 /// Whether a display keeps a brighter range for HDR.
-pub fn can_boost(id: u32) -> bool needs { bloodscreen.ui.Ui } {
+pub fn can_boost(id: u32) -> bool needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
     if screen_of(id) is .Some(s) { bloodscreen.ui.Ui.most_room(s) >= 2.0 } else { false }
 }
 
@@ -105,7 +107,7 @@ pub fn define_class() needs { bloodscreen.ui.Ui } {
     bloodscreen.ui.Ui.register_class(boost)
 }
 
-priv fn room(id: u32) -> f64 needs { bloodscreen.ui.Ui } { if screen_of(id) is .Some(s) { bloodscreen.ui.Ui.room(s) } else { 1.0 } }
+priv fn room(id: u32) -> f64 needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } { if screen_of(id) is .Some(s) { bloodscreen.ui.Ui.room(s) } else { 1.0 } }
 
 /// Lays a veil of `percent` over a display, changes it, or takes it away at 0.
 pub fn set(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, Metal, bloodscreen.native.Cf, bloodscreen.native.Cg } {
@@ -189,7 +191,7 @@ priv fn watch(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
 
 @c_fn("bloodscreen_veil_tick")
 pub fn veil_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, timer: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
         let .Some(veils) = bloodscreen.ui.object(this, c"veils") else { return }
         let keys = bloodscreen.ui.Ui.keys(veils)
         let used = false

@@ -44,6 +44,10 @@ pub fn choose(l: Layout) needs { bloodscreen.ui.Ui } { save("layout", if l == .L
 /// Whether the user took a display out of the panel.
 pub fn hidden(key: str) -> bool needs { bloodscreen.ui.Ui } { saved("hidden.$key") == 1 }
 
+/// The sharp size kept for a display, by its width; 0 for none.
+pub fn sharp_width(key: str) -> u64 needs { bloodscreen.ui.Ui } { std.num.max(saved("sharp.$key"), 0).to_u64() }
+pub fn keep_sharp(key: str, width: u64) needs { bloodscreen.ui.Ui } { save("sharp.$key", width.to_i64()) }
+
 /// Whether the brightness and volume keys should work on monitors.
 pub fn keys_wanted() -> bool needs { bloodscreen.ui.Ui } { saved("keys") == 1 }
 
