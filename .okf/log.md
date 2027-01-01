@@ -1,0 +1,14 @@
+# Update Log
+
+## 2027-01-01
+* **Creation**: How BloodScreen is put together — [architecture/overview](/architecture/overview.md).
+* **Creation**: The panel and how it keeps state — [architecture/panel](/architecture/panel.md).
+* **Creation**: Controlling external monitors — [architecture/monitor-control](/architecture/monitor-control.md).
+* **Creation**: Dimming and extra brightness — [architecture/dimming-and-extra-brightness](/architecture/dimming-and-extra-brightness.md).
+* **Creation**: Sharper text on monitors without sharp sizes — [architecture/sharper-text](/architecture/sharper-text.md).
+* **Creation**: Keys, shortcuts and the one permission — [architecture/keys](/architecture/keys.md).
+* **Creation**: macOS behaviour that cost time — [development/macos-pitfalls](/development/macos-pitfalls.md).
+* **Creation**: Building, testing and trying things out — [development/building-and-testing](/development/building-and-testing.md).
+* **Creation**: Publishing a version — [releases/releasing](/releases/releasing.md).
+* **Creation**: How the app updates itself — [releases/updates](/releases/updates.md).
+* **Creation**: How the repository is protected — [releases/repository-protection](/releases/repository-protection.md).
