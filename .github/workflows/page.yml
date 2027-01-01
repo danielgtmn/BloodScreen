@@ -1,0 +1,40 @@
+name: Page
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", ".github/workflows/page.yml"]
+  workflow_dispatch:
+  # After a release, so that installed apps hear of it.
+  workflow_call:
+permissions:
+  contents: read
+concurrency: page
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      # The signed list of versions belongs to the latest release. Without it installed apps
+      # would find nothing, so then the page stays as it is.
+      - name: Add the list of versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern appcast.xml --dir docs
+          grep -q 'sparkle-signatures' docs/appcast.xml
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
