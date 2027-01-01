@@ -8,7 +8,14 @@ pub const REGISTER: u32 = 81
 pub const REPLY_LEN: u64 = 11
 
 @derive(Copy, Eq, Show)
-pub enum Control { Brightness, Contrast, Volume }
+pub enum Control {
+    Brightness
+    Contrast
+    Volume
+    /// The app's own, done with a window over the picture; no monitor is asked about these two.
+    Dimming
+    Boost
+}
 
 /// A setting's current value on the monitor's own scale, which is often not 0 to 100.
 @derive(Copy, Eq, Show)
@@ -22,6 +29,8 @@ pub fn code(c: Control) -> u8 {
         .Brightness => 16
         .Contrast => 18
         .Volume => 98
+        .Dimming => 200
+        .Boost => 201
     }
 }
 

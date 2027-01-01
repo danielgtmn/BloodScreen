@@ -1,0 +1,149 @@
+/// Asks whether a new resolution is fine and brings the old one back if nobody answers. The
+/// question has a window of its own, so everything else stays usable meanwhile.
+namespace bloodscreen.confirm
+
+pub const SECONDS: u64 = 15
+
+priv const WIDTH: f64 = 320.0
+priv const HEIGHT: f64 = 126.0
+
+pub extern service Callbacks {
+    @c_symbol("bloodscreen_confirm_keep") fn keep() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_confirm_back") fn back() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_confirm_tick") fn tick() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+}
+
+pub fn words(left: u64) -> str {
+    if left == 1 { "The previous one returns in 1 second." } else { "The previous one returns in $left seconds." }
+}
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    // `ask_left` is 0 while there is no question.
+    for name in [c"ask_display", c"ask_before", c"ask_new", c"ask_left", c"ask_window", c"ask_label", c"ask_timer"] {
+        bloodscreen.ui.add_number_field(panel, name)
+    }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenKeep:"), Callbacks.keep(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenBack:"), Callbacks.back(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAskTick:"), Callbacks.tick(), c"v@:@")
+}
+
+/// Switches a display and asks. A second change before the answer still goes back to the
+/// resolution from before the first.
+pub fn try_out(panel: bloodscreen.ui.Obj, id: u32, mode: i32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if bloodscreen.ui.number(panel, c"ask_left") > 0 && bloodscreen.ui.number(panel, c"ask_display").to_u32() != id { go_back(panel) }
+    let .Some(now) = bloodscreen.display.current(id) else { return }
+    if now.id == mode { return }
+    let before = if bloodscreen.ui.number(panel, c"ask_left") > 0 { bloodscreen.ui.number(panel, c"ask_before") } else { now.id.to_u64() }
+    if (try bloodscreen.display.switch_to(id, mode, .UntilLogout)) is .Err(_) {
+        bloodscreen.menubar.inform(c"This resolution couldn't be used.")
+        return
+    }
+    close(panel)
+    bloodscreen.ui.set_number(panel, c"ask_display", id.to_u64())
+    bloodscreen.ui.set_number(panel, c"ask_before", before)
+    bloodscreen.ui.set_number(panel, c"ask_new", mode.to_u64())
+    bloodscreen.ui.set_number(panel, c"ask_left", SECONDS)
+    show(panel, id)
+}
+
+/// The middle of a display, as windows are placed.
+priv fn middle(id: u32) -> bloodscreen.stage.Rect needs { bloodscreen.native.Cg } {
+    let f = bloodscreen.native.Cg.bounds(id)
+    let main = bloodscreen.native.Cg.bounds(bloodscreen.native.Cg.main())
+    // macOS counts displays down from the top, windows up from the bottom of the main display.
+    bloodscreen.stage.Rect { x: f.x + (f.w - WIDTH) / 2.0, y: main.h - f.y - f.h / 2.0 - HEIGHT / 2.0, w: WIDTH, h: HEIGHT }
+}
+
+/// Puts the question back on its display: macOS moves windows about while displays change.
+pub fn settle(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
+    let .Some(window) = bloodscreen.ui.object(panel, c"ask_window") else { return }
+    let at = middle(bloodscreen.ui.number(panel, c"ask_display").to_u32())
+    bloodscreen.ui.Ui.move_window(window, bloodscreen.ui.Point { x: at.x, y: at.y })
+}
+
+priv fn show(panel: bloodscreen.ui.Obj, id: u32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cg } {
+    let frame = middle(id)
+    let window = bloodscreen.ui.Ui.init_window(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPanel")), frame, 1, 2, false)
+    bloodscreen.ui.Ui.set_released_when_closed(window, false)
+    let title = bloodscreen.ui.text("BloodScreen")
+    bloodscreen.ui.Ui.set_title(window, title)
+    bloodscreen.ui.Ui.release(title)
+    bloodscreen.ui.Ui.set_level(window, 25)
+    let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: HEIGHT })
+    let fonts = bloodscreen.ui.Ui.class(c"NSFont")
+    let colors = bloodscreen.ui.Ui.class(c"NSColor")
+    let _ = bloodscreen.menubar.add_label(view, "Keep this resolution?", bloodscreen.ui.Ui.font(fonts, 15.0, 0.3), bloodscreen.ui.Ui.label_color(colors), bloodscreen.stage.Rect { x: 20.0, y: 86.0, w: 280.0, h: 22.0 })
+    let label = bloodscreen.menubar.add_label(view, words(SECONDS), bloodscreen.ui.Ui.digits(fonts, 13.0, 0.0), bloodscreen.ui.Ui.secondary_color(colors), bloodscreen.stage.Rect { x: 20.0, y: 64.0, w: 280.0, h: 18.0 })
+    bloodscreen.ui.set_object(panel, c"ask_label", label)
+    add_button(view, panel, "Go back", bloodscreen.ui.Ui.sel(c"bloodscreenBack:"), "\u{1b}", 112.0)
+    add_button(view, panel, "Keep", bloodscreen.ui.Ui.sel(c"bloodscreenKeep:"), "\r", 210.0)
+    bloodscreen.ui.Ui.set_window_view(window, view)
+    bloodscreen.ui.Ui.release(view)
+    bloodscreen.ui.set_object(panel, c"ask_window", window)
+    bloodscreen.ui.Ui.activate(bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication")), true)
+    bloodscreen.ui.Ui.to_front(window, panel)
+    bloodscreen.ui.set_object(panel, c"ask_timer", bloodscreen.ui.Ui.timer(bloodscreen.ui.Ui.class(c"NSTimer"), 1.0, panel, bloodscreen.ui.Ui.sel(c"bloodscreenAskTick:"), 0, true))
+}
+
+priv fn add_button(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: str, action: bloodscreen.ui.Sel, key: str, x: f64) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
+    let k = bloodscreen.ui.text(key)
+    let button = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, action)
+    bloodscreen.ui.Ui.set_key(button, k)
+    bloodscreen.ui.Ui.set_frame(button, bloodscreen.stage.Rect { x, y: 14.0, w: 96.0, h: 32.0 })
+    bloodscreen.ui.Ui.add_subview(view, button)
+    bloodscreen.ui.Ui.release(t)
+    bloodscreen.ui.Ui.release(k)
+}
+
+priv fn close(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"ask_timer") is .Some(timer) { bloodscreen.ui.Ui.stop_timer(timer) }
+    if bloodscreen.ui.object(panel, c"ask_window") is .Some(window) {
+        bloodscreen.ui.Ui.close_window(window)
+        bloodscreen.ui.Ui.release(window)
+    }
+    for name in [c"ask_timer", c"ask_window", c"ask_label", c"ask_left"] { bloodscreen.ui.set_number(panel, name, 0) }
+}
+
+/// Brings the previous resolution back, if there is a question open.
+pub fn go_back(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if bloodscreen.ui.number(panel, c"ask_left") == 0 { return }
+    close(panel)
+    if (try bloodscreen.display.switch_to(bloodscreen.ui.number(panel, c"ask_display").to_u32(), bloodscreen.ui.number(panel, c"ask_before").to_i32(), .UntilLogout)) is .Err(_) {
+        bloodscreen.menubar.inform(c"The previous resolution couldn't be restored.")
+    }
+}
+
+@c_fn("bloodscreen_confirm_keep")
+pub fn confirm_keep(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        close(this)
+        if (try bloodscreen.display.switch_to(bloodscreen.ui.number(this, c"ask_display").to_u32(), bloodscreen.ui.number(this, c"ask_new").to_i32(), .ForGood)) is .Err(_) {
+            bloodscreen.menubar.inform(c"This resolution lasts only until you log out.")
+        }
+    }
+}
+
+@c_fn("bloodscreen_confirm_back")
+pub fn confirm_back(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { go_back(this) }
+}
+
+@c_fn("bloodscreen_confirm_tick")
+pub fn confirm_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _timer: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let left = bloodscreen.ui.number(this, c"ask_left")
+        if left <= 1 {
+            go_back(this)
+            return
+        }
+        bloodscreen.ui.set_number(this, c"ask_left", left - 1)
+        // The displays have come to rest by now; later the user may have moved it.
+        if left + 2 > SECONDS { settle(this) }
+        if bloodscreen.ui.object(this, c"ask_label") is .Some(label) {
+            let t = bloodscreen.ui.text(words(left - 1))
+            bloodscreen.ui.Ui.set_text(label, t)
+            bloodscreen.ui.Ui.release(t)
+        }
+    }
+}

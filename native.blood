@@ -16,7 +16,7 @@ pub extern service Cf {
     fn data_len(d: u64) -> i64 = "CFDataGetLength"
     fn data_copy(d: u64, move range: CfRange, @ptr mut out: [u8]) = "CFDataGetBytes"
     fn plist(alloc: u64, data: u64, options: u64, format: u64, error: u64) -> u64 = "CFPropertyListCreateWithData"
-    fn ask(timeout: f64, flags: u64, icon: u64, sound: u64, localization: u64, title: u64, message: u64, keep: u64, back: u64, other: u64, mut response: u64) -> i32 = "CFUserNotificationDisplayAlert"
+    fn notice(timeout: f64, flags: u64, icon: u64, sound: u64, localization: u64, title: u64, message: u64, button: u64) -> i32 = "CFUserNotificationDisplayNotice"
 }
 
 @derive(Copy)
@@ -25,8 +25,10 @@ pub struct CfRange { pub at: i64, pub len: i64 }
 
 pub extern service Cg {
     fn online(max: u32, @ptr mut ids: [u32], mut count: u32) -> i32 = "CGGetOnlineDisplayList"
+    fn main() -> u32 = "CGMainDisplayID"
     fn builtin(id: u32) -> u32 = "CGDisplayIsBuiltin"
     fn bounds(id: u32) -> bloodscreen.stage.Rect = "CGDisplayBounds"
+    fn color_space(name: u64) -> u64 = "CGColorSpaceCreateWithName"
     fn vendor(id: u32) -> u32 = "CGDisplayVendorNumber"
     fn model(id: u32) -> u32 = "CGDisplayModelNumber"
     fn serial(id: u32) -> u32 = "CGDisplaySerialNumber"

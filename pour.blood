@@ -149,7 +149,7 @@ priv fn add_wave(view: bloodscreen.ui.Obj, screen: bloodscreen.stage.Rect, back:
 }
 
 /// Starts the liquid, or goes straight to the welcome window where motion is unwanted.
-pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.Ui.reduce_motion(bloodscreen.ui.Ui.workspace(bloodscreen.ui.Ui.class(c"NSWorkspace"))) {
         bloodscreen.settings.open(panel, true)
         return
@@ -208,7 +208,7 @@ priv fn aim(panel: bloodscreen.ui.Obj, windows: bloodscreen.ui.Obj) needs { bloo
 
 @c_fn("bloodscreen_pour_tick")
 pub fn pour_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, timer: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let .Some(windows) = bloodscreen.ui.object(this, c"pour") else {
             bloodscreen.ui.Ui.stop_timer(timer)
             return

@@ -141,6 +141,7 @@ pub extern service Ui {
     @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
     @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(w: Obj, move frame: bloodscreen.stage.Rect, style: u64, backing: u64, later: bool) -> Obj
     @objc("setReleasedWhenClosed:") fn set_released_when_closed(w: Obj, on: bool)
+    @objc("setFrameOrigin:") fn move_window(w: Obj, move p: Point)
     @objc("setTitle:") fn set_title(w: Obj, title: Obj)
     @objc("setContentSize:") fn set_window_size(w: Obj, move size: Point)
     @objc("setContentView:") fn set_window_view(w: Obj, view: Obj)
@@ -195,6 +196,36 @@ pub extern service Ui {
     @objc("deviceDescription") fn device(screen: Obj) -> Obj
     @objc("localizedName") fn screen_name(screen: Obj) -> Obj
     @objc("UTF8String") fn utf8(text: Obj) -> std.ffi.CStr
+
+    @objc("maximumExtendedDynamicRangeColorComponentValue") fn room(screen: Obj) -> f64
+    @objc("maximumPotentialExtendedDynamicRangeColorComponentValue") fn most_room(screen: Obj) -> f64
+    @objc("setSharingType:") fn set_sharing(w: Obj, kind: u64)
+    @objc("setFrame:display:") fn set_window_frame(w: Obj, move frame: bloodscreen.stage.Rect, draw: bool)
+    @objc("allKeys") fn keys(dictionary: Obj) -> Obj
+    @objc("setLayer:") fn set_layer(view: Obj, layer: Obj)
+    @objc("layer") fn layer(view: Obj) -> Option<Obj>
+    @objc("setDevice:") fn set_device(layer: Obj, device: Obj)
+    @objc("newCommandQueue") fn command_queue(device: Obj) -> Obj
+    @objc("setPixelFormat:") fn set_pixel_format(layer: Obj, format: u64)
+    @objc("setColorspace:") fn set_color_space(layer: Obj, space: u64)
+    @objc("setWantsExtendedDynamicRangeContent:") fn use_bright_range(layer: Obj, on: bool)
+    @objc("setDrawableSize:") fn set_drawable_size(layer: Obj, move size: Point)
+    @objc("setCompositingFilter:") fn set_blend(layer: Obj, filter: Obj)
+    @objc("nextDrawable") fn next_drawable(layer: Obj) -> Option<Obj>
+    @objc("renderPassDescriptor") fn render_pass(cls: Obj) -> Obj
+    @objc("colorAttachments") fn attachments(pass: Obj) -> Obj
+    @objc("objectAtIndexedSubscript:") fn attachment(list: Obj, i: u64) -> Obj
+    @objc("texture") fn texture(drawable: Obj) -> Obj
+    @objc("setTexture:") fn set_texture(target: Obj, texture: Obj)
+    @objc("setLoadAction:") fn set_load(target: Obj, action: u64)
+    @objc("setStoreAction:") fn set_store(target: Obj, action: u64)
+    /// A clear colour is four doubles, as a rectangle is.
+    @objc("setClearColor:") fn set_clear(target: Obj, move color: bloodscreen.stage.Rect)
+    @objc("commandBuffer") fn command_buffer(queue: Obj) -> Obj
+    @objc("renderCommandEncoderWithDescriptor:") fn encoder(buffer: Obj, pass: Obj) -> Obj
+    @objc("endEncoding") fn end_encoding(encoder: Obj)
+    @objc("presentDrawable:") fn present(buffer: Obj, drawable: Obj)
+    @objc("commit") fn commit(buffer: Obj)
 
     @objc("setAccessibilityLabel:") fn set_accessibility_label(o: Obj, label: Obj)
     @objc("setAccessibilityElement:") fn set_accessible(o: Obj, on: bool)

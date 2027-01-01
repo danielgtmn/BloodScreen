@@ -18,15 +18,7 @@ pub struct Reading { pub control: bloodscreen.ddc.Control, pub percent: u64 }
 /// What macOS calls a display, without asking the display itself.
 priv fn name_of(d: bloodscreen.display.Display) -> str needs { bloodscreen.ui.Ui } {
     if d.builtin { return "Built-in display" }
-    let screens = bloodscreen.ui.Ui.screens(bloodscreen.ui.Ui.class(c"NSScreen"))
-    let key = bloodscreen.ui.text("NSScreenNumber")
-    defer bloodscreen.ui.Ui.release(key)
-    for i in 0..bloodscreen.ui.Ui.count(screens) {
-        let screen = bloodscreen.ui.Ui.at(screens, i)
-        if bloodscreen.ui.Ui.entry(bloodscreen.ui.Ui.device(screen), key) is .Some(id) {
-            if bloodscreen.ui.Ui.unboxed(id) == d.id.to_u64() { return bloodscreen.ui.words(bloodscreen.ui.Ui.screen_name(screen)) }
-        }
-    }
+    if bloodscreen.veil.screen_of(d.id) is .Some(s) { return bloodscreen.ui.words(bloodscreen.ui.Ui.screen_name(s)) }
     "External display"
 }
 
@@ -34,11 +26,21 @@ priv fn name_of(d: bloodscreen.display.Display) -> str needs { bloodscreen.ui.Ui
 priv fn recall(panel: bloodscreen.ui.Obj, d: bloodscreen.display.Display) -> Shown needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let levels: Vec<Reading> = []
     let own = bloodscreen.backlight.read(d.id)
+    let dimming = bloodscreen.levels.known(panel, d.id, .Dimming) ?? 0
     let controls: [bloodscreen.ddc.Control; 3] = [.Brightness, .Contrast, .Volume]
     for c in controls {
-        let level = if c == .Brightness && own is .Some(_) { own } else { bloodscreen.levels.known(panel, d.id, c) }
+        let level: Option<u64> = if c == .Brightness && own is .Some(_) {
+            own
+        } else if c == .Brightness && !d.builtin && bloodscreen.levels.lacks_brightness(panel, d.id) {
+            // The app's own brightness: less of it is more dimming.
+            .Some(100 - dimming)
+        } else {
+            bloodscreen.levels.known(panel, d.id, c)
+        }
         if level is .Some(percent) { levels.push(Reading { control: c, percent }) }
     }
+    if own is .None && !levels.is_empty() && !bloodscreen.levels.lacks_brightness(panel, d.id) { levels.push(Reading { control: .Dimming, percent: dimming }) }
+    if bloodscreen.veil.can_boost(d.id) { levels.push(Reading { control: .Boost, percent: bloodscreen.levels.known(panel, d.id, .Boost) ?? 0 }) }
     Shown { id: d.id, key: "${d.vendor}-${d.model}-${d.serial}", builtin: d.builtin, name: name_of(d), bounds: bloodscreen.native.Cg.bounds(d.id), levels }
 }
 

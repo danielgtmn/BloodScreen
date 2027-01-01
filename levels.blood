@@ -14,12 +14,15 @@ pub extern service Queue {
 @derive(Copy, Eq, Show)
 pub struct Note {
     pub display: u32
-    /// The control's code; 0 in a job means "read all of them".
+    /// The control's code, or `ALL`.
     pub code: u8
     pub value: u16
     /// Part of a change the user made, rather than of reading what is there.
     pub change: bool
 }
+
+/// The code of a job to read every control, and of the note that it is done.
+pub const ALL: u8 = 0
 
 /// Values above 100 say why there is no level.
 pub const ABSENT: u16 = 1000
@@ -73,15 +76,28 @@ pub fn known(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control) -> 
     if v <= 100 { .Some(v) } else { .None }
 }
 
+/// Whether a display was asked and has no brightness to set.
+pub fn lacks_brightness(panel: bloodscreen.ui.Obj, id: u32) -> bool needs { bloodscreen.ui.Ui } {
+    (kept(panel, c"levels", id, bloodscreen.ddc.code(.Brightness)) ?? 0) == ABSENT.to_u64()
+}
+
+/// Keeps a level that no monitor needs to hear of.
+pub fn remember(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui } {
+    keep(panel, c"levels", id, bloodscreen.ddc.code(c), .Some(percent))
+}
+
 priv fn send(panel: bloodscreen.ui.Obj, n: Note) needs { bloodscreen.ui.Ui, Queue } {
     let queue = bloodscreen.ui.number(panel, c"queue")
     if queue != 0 { Queue.add(queue, pack(n), Queue.work()) }
 }
 
-/// Asks every monitor for its levels. Returns at once.
+/// Asks every monitor for its levels, unless it is being asked already: plugging one in makes
+/// macOS announce several changes in a row. Returns at once.
 pub fn refresh(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Queue, bloodscreen.native.Cg } {
     for d in bloodscreen.display.online() {
-        if !d.builtin { send(panel, Note { display: d.id, code: 0, value: 0, change: false }) }
+        if d.builtin || kept(panel, c"sent", d.id, ALL) is .Some(_) { continue }
+        keep(panel, c"sent", d.id, ALL, .Some(1))
+        send(panel, Note { display: d.id, code: ALL, value: 0, change: false })
     }
 }
 
@@ -107,35 +123,48 @@ priv fn report(n: Note) needs { bloodscreen.ui.Ui } {
 pub fn monitor_job(raw: u64) {
     provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.native.Io, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.output.Calls } {
         let job = unpack(raw)
-        for d in bloodscreen.display.online() {
-            if d.id != job.display { continue }
-            match try bloodscreen.monitor.open(d, bloodscreen.output.of(d.id)) {
-                .Ok(link) => {
-                    let controls: [bloodscreen.ddc.Control; 3] = [.Brightness, .Contrast, .Volume]
-                    for c in controls {
-                        let code = bloodscreen.ddc.code(c)
-                        if job.change && code != job.code { continue }
-                        let result = if job.change { try bloodscreen.monitor.write(link, c, job.value.to_u64()) } else { try bloodscreen.monitor.read(link, c) }
-                        let value = match result {
-                            .Ok(level) => bloodscreen.ddc.to_percent(level).to_u16()
-                            .Err(_) => if job.change { REFUSED } else { ABSENT }
-                        }
-                        report(Note { display: d.id, code, value, change: job.change })
-                    }
-                    bloodscreen.monitor.close(move link)
-                }
-                .Err(_) => if job.change { report(Note { value: UNREACHABLE, ..job }) }
-            }
-            return
-        }
-        if job.change { report(Note { value: UNREACHABLE, ..job }) }
+        serve(job)
+        if !job.change { report(job) }
     }
+}
+
+priv fn serve(job: Note) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.native.Io, bloodscreen.backlight.Loader, bloodscreen.output.Calls } {
+    for d in bloodscreen.display.online() {
+        if d.id != job.display { continue }
+        match try bloodscreen.monitor.open(d, bloodscreen.output.of(d.id)) {
+            .Ok(link) => {
+                let controls: [bloodscreen.ddc.Control; 3] = [.Brightness, .Contrast, .Volume]
+                for c in controls {
+                    let code = bloodscreen.ddc.code(c)
+                    if job.change && code != job.code { continue }
+                    let result = if job.change { try bloodscreen.monitor.write(link, c, job.value.to_u64()) } else { try bloodscreen.monitor.read(link, c) }
+                    let value = match result {
+                        .Ok(level) => bloodscreen.ddc.to_percent(level).to_u16()
+                        .Err(_) => if job.change { REFUSED } else { ABSENT }
+                    }
+                    report(Note { display: d.id, code, value, change: job.change })
+                }
+                bloodscreen.monitor.close(move link)
+            }
+            .Err(_) => if job.change {
+                report(Note { value: UNREACHABLE, ..job })
+            } else {
+                report(Note { code: bloodscreen.ddc.code(.Brightness), value: ABSENT, ..job })
+            }
+        }
+        return
+    }
+    if job.change { report(Note { value: UNREACHABLE, ..job }) }
 }
 
 @c_fn("bloodscreen_level_arrived")
 pub fn level_arrived(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, boxed: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, Queue, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let n = unpack(bloodscreen.ui.Ui.unboxed(boxed))
+        if n.code == ALL {
+            keep(this, c"sent", n.display, ALL, .None)
+            return
+        }
         let before = kept(this, c"levels", n.display, n.code)
         let sent = kept(this, c"sent", n.display, n.code)
         if n.change {
@@ -159,6 +188,11 @@ pub fn level_arrived(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, boxed: 
         // One missed answer doesn't take away a control that was there.
         if n.value > 100 && before is .Some(_) { return }
         keep(this, c"levels", n.display, n.code, .Some(n.value.to_u64()))
-        if n.value <= 100 { bloodscreen.menubar.level_changed(this, n.display, n.code.to_i32(), n.value.to_u64()) }
+        if n.value > 100 {
+            // Without a brightness of its own the display gets one from the app, which needs a place.
+            if n.code == bloodscreen.ddc.code(.Brightness) { bloodscreen.menubar.refresh_open(this) }
+            return
+        }
+        bloodscreen.menubar.level_changed(this, n.display, n.code.to_i32(), n.value.to_u64())
     }
 }

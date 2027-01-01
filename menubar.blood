@@ -10,7 +10,7 @@ priv const STAGE_HEIGHT: f64 = 150.0
 priv const TALL_STAGE: f64 = 190.0
 priv const ROW: f64 = 30.0
 priv const FOOTER: f64 = 44.0
-priv const LIST: f64 = 412.0
+priv const LIST: f64 = 460.0
 priv const BAR: f64 = 42.0
 priv const DETAILS: f64 = 32.0
 priv const LIST_GAP: f64 = 12.0
@@ -26,6 +26,7 @@ priv const SETTINGS_TAG: i32 = 7000
 
 pub extern service Callbacks {
     @c_symbol("bloodscreen_screens_changed") fn screens() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_quitting") fn quitting() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_toggle") fn toggle() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_slider_moved") fn slide() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_mode_picked") fn mode() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
@@ -55,6 +56,8 @@ pub fn control_name(c: bloodscreen.ddc.Control) -> str {
         .Brightness => "Brightness"
         .Contrast => "Contrast"
         .Volume => "Volume"
+        .Dimming => "Dimming"
+        .Boost => "Extra bright"
     }
 }
 
@@ -63,6 +66,8 @@ priv fn control_of(code: i32) -> Option<bloodscreen.ddc.Control> {
         16 => .Some(.Brightness)
         18 => .Some(.Contrast)
         98 => .Some(.Volume)
+        200 => .Some(.Dimming)
+        201 => .Some(.Boost)
         _ => .None
     }
 }
@@ -78,8 +83,19 @@ pub fn mode_title(m: bloodscreen.display.Mode) -> str {
 }
 
 /// Sets a level: at once on Apple's displays, through the monitors' queue on others.
-priv fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.native.Cf, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+priv fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(panel, c"demo") > 0 { return }
+    if c == .Dimming || c == .Boost {
+        bloodscreen.levels.remember(panel, id, c, percent)
+        bloodscreen.veil.set(panel, id, c, percent)
+        return
+    }
+    if c == .Brightness && bloodscreen.levels.lacks_brightness(panel, id) {
+        // The app's own brightness: less of it is more dimming.
+        bloodscreen.levels.remember(panel, id, .Dimming, 100 - std.num.min(percent, 100))
+        bloodscreen.veil.set(panel, id, .Dimming, 100 - std.num.min(percent, 100))
+        return
+    }
     if c == .Brightness && bloodscreen.backlight.read(id) is .Some(_) {
         if !bloodscreen.backlight.write(id, percent) { inform(c"The brightness couldn't be changed.") }
         return
@@ -87,8 +103,22 @@ priv fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, pe
     bloodscreen.levels.change(panel, id, c, percent)
 }
 
+/// Whether a level takes effect quickly enough to follow a drag.
+priv fn instant(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control) -> bool needs { bloodscreen.ui.Ui, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls } {
+    match c {
+        .Dimming | .Boost => true
+        .Brightness => bloodscreen.levels.lacks_brightness(panel, id) || bloodscreen.backlight.read(id) is .Some(_)
+        _ => false
+    }
+}
+
+/// Draws the panel anew if it is open.
+pub fn refresh_open(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    if bloodscreen.ui.object(panel, c"popover") is .Some(popover) { if bloodscreen.ui.Ui.is_shown(popover) { refresh(panel) } }
+}
+
 /// A monitor reported a level the panel doesn't show yet.
-pub fn level_changed(panel: bloodscreen.ui.Obj, id: u32, code: i32, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+pub fn level_changed(panel: bloodscreen.ui.Obj, id: u32, code: i32, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
     // Nothing moves under a pressed mouse button; the release sets its own level anyway.
     if !bloodscreen.ui.Ui.is_shown(popover) || bloodscreen.ui.Ui.mouse_buttons(bloodscreen.ui.Ui.class(c"NSEvent")) != 0 { return }
@@ -280,7 +310,12 @@ priv fn desk_view(panel: bloodscreen.ui.Obj, samples: u64, shown: Vec<bloodscree
 /// A small slider behind a symbol, for the settings that matter less often.
 priv fn add_small_level(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, id: u32, r: bloodscreen.desk.Reading, x: f64, y: f64) needs { bloodscreen.ui.Ui } {
     let name = bloodscreen.ui.text(control_name(r.control))
-    let symbol = bloodscreen.ui.text(if r.control == .Volume { "speaker.wave.2.fill" } else { "circle.lefthalf.filled" })
+    let symbol = bloodscreen.ui.text(match r.control {
+        .Volume => "speaker.wave.2.fill"
+        .Dimming => "moon.fill"
+        .Boost => "sun.max.fill"
+        _ => "circle.lefthalf.filled"
+    })
     if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), symbol, name) is .Some(image) {
         let icon = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), image)
         bloodscreen.ui.Ui.set_tint(icon, bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")))
@@ -290,7 +325,7 @@ priv fn add_small_level(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, id:
     }
     let slider = bloodscreen.ui.Ui.slider(bloodscreen.ui.Ui.class(c"NSSlider"), r.percent.to_f64(), 0.0, 100.0, panel, bloodscreen.ui.Ui.sel(c"bloodscreenSlide:"))
     bloodscreen.ui.Ui.set_control_size(slider, 1)
-    bloodscreen.ui.Ui.set_frame(slider, bloodscreen.stage.Rect { x: x + 20.0, y: y + 4.0, w: 64.0, h: 20.0 })
+    bloodscreen.ui.Ui.set_frame(slider, bloodscreen.stage.Rect { x: x + 20.0, y: y + 4.0, w: 50.0, h: 20.0 })
     bloodscreen.ui.Ui.set_continuous(slider, true)
     bloodscreen.ui.Ui.set_tag(slider, pack_tag(id, bloodscreen.ddc.code(r.control).to_i32()))
     bloodscreen.ui.Ui.set_accessibility_label(slider, name)
@@ -311,13 +346,13 @@ priv fn list_view(panel: bloodscreen.ui.Obj, samples: u64, shown: Vec<bloodscree
         y = y - DETAILS
         add_display_resolution(view, panel, samples, s, bloodscreen.stage.Rect { x: PAD - 4.0, y: y + 2.0, w: 202.0, h: 24.0 })
         // From the right, so a display without volume leaves no hole at the edge.
-        let x = LIST - PAD - 84.0
+        let x = LIST - PAD - 72.0
         let n = s.levels.len()
         for i in 0..n {
             let r = s.levels[n - 1 - i]
             if r.control != .Brightness {
                 add_small_level(view, panel, s.id, r, x, y)
-                x = x - 92.0
+                x = x - 76.0
             }
         }
         y = y - LIST_GAP
@@ -347,7 +382,7 @@ priv fn add_link(view: bloodscreen.ui.Obj, title: str, target: bloodscreen.ui.Ob
 }
 
 /// Fills the panel for the display `wanted`, or the first one if that is gone.
-priv fn rebuild(panel: bloodscreen.ui.Obj, wanted: u32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+priv fn rebuild(panel: bloodscreen.ui.Obj, wanted: u32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
     let .Some(controller) = bloodscreen.ui.Ui.controller(popover) else { return }
     let samples = bloodscreen.ui.number(panel, c"demo")
@@ -512,7 +547,7 @@ priv fn monitor_near(panel: bloodscreen.ui.Obj, wanted: u32) -> u32 needs { bloo
 }
 
 /// Draws the panel anew for the display it shows now.
-pub fn refresh(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { rebuild(panel, bloodscreen.ui.number(panel, c"picked").to_u32()) }
+pub fn refresh(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { rebuild(panel, bloodscreen.ui.number(panel, c"picked").to_u32()) }
 
 /// How many displays the panel shows.
 priv fn display_count(panel: bloodscreen.ui.Obj) -> u64 needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
@@ -681,15 +716,15 @@ pub fn screen_down(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bl
 }
 
 /// Draws a new brightness, and sets it at once where the display can keep up.
-priv fn preview(this: bloodscreen.ui.Obj, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+priv fn preview(this: bloodscreen.ui.Obj, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let id = bloodscreen.ui.number(this, c"display").to_u32()
     if bloodscreen.ui.Ui.superview(this) is .Some(content) { show_level(content, id, 16, percent) }
-    if bloodscreen.backlight.read(id) is .Some(_) { let _ = bloodscreen.backlight.write(id, percent) }
+    if bloodscreen.ui.object(this, c"panel") is .Some(panel) { if instant(panel, id, .Brightness) { apply(panel, id, .Brightness, percent) } }
 }
 
 @c_fn("bloodscreen_screen_dragged")
 pub fn screen_dragged(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let start = bloodscreen.ui.number(this, c"start_level")
         if start == NO_LEVEL { return }
         let moved = along(this, event) - bloodscreen.ui.number(this, c"start_at").to_f64()
@@ -702,7 +737,7 @@ pub fn screen_dragged(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event:
 }
 
 /// Shows the controls of this display. Bars show theirs already.
-priv fn pick(this: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+priv fn pick(this: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(this, c"picked") == 1 || bloodscreen.ui.number(this, c"bar") == 1 { return }
     let .Some(panel) = bloodscreen.ui.object(this, c"panel") else { return }
     let _ = bloodscreen.tour.tried(panel, .Pick, display_count(panel))
@@ -711,7 +746,7 @@ priv fn pick(this: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.na
 
 @c_fn("bloodscreen_screen_up")
 pub fn screen_up(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         if bloodscreen.ui.number(this, c"level") != NO_LEVEL {
             let moved = bloodscreen.ui.number(this, c"moved") == 1
             // Clicking into a bar sets it there, as on any slider.
@@ -735,7 +770,7 @@ pub fn screen_up(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloo
 }
 
 /// Changes the brightness by `step` percent, for the keyboard and VoiceOver.
-priv fn nudge(this: bloodscreen.ui.Obj, step: f64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+priv fn nudge(this: bloodscreen.ui.Obj, step: f64) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let level = bloodscreen.ui.number(this, c"level")
     if level == NO_LEVEL { return }
     let next = bloodscreen.stage.dragged(level, step, 100.0)
@@ -747,7 +782,7 @@ priv fn nudge(this: bloodscreen.ui.Obj, step: f64) needs { bloodscreen.ui.Ui, bl
 /// and Escape, go on to the window.
 @c_fn("bloodscreen_screen_key")
 pub fn screen_key(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         match bloodscreen.ui.Ui.key_code(event) {
             123 | 125 => nudge(this, -5.0)
             124 | 126 => nudge(this, 5.0)
@@ -759,19 +794,19 @@ pub fn screen_key(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, event: blo
 
 @c_fn("bloodscreen_screen_press")
 pub fn screen_press(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { pick(this) }
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { pick(this) }
     1
 }
 
 @c_fn("bloodscreen_screen_more")
 pub fn screen_more(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { nudge(this, 5.0) }
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { nudge(this, 5.0) }
     1
 }
 
 @c_fn("bloodscreen_screen_less")
 pub fn screen_less(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { nudge(this, -5.0) }
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { nudge(this, -5.0) }
     1
 }
 
@@ -779,7 +814,7 @@ pub fn screen_less(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) -> i64 {
 
 @c_fn("bloodscreen_slider_moved")
 pub fn slider_moved(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, slider: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let tag = bloodscreen.ui.Ui.tag(slider)
         let id = tag_display(tag)
         let .Some(c) = control_of(tag_value(tag)) else { return }
@@ -792,56 +827,34 @@ pub fn slider_moved(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, slider: 
         } else {
             false
         }
-        let instant = c == .Brightness && bloodscreen.backlight.read(id) is .Some(_)
-        if !dragging || instant { apply(this, id, c, percent) }
+        if !dragging || instant(this, id, c) { apply(this, id, c, percent) }
     }
 }
 
-/// Shows a message that leaves by itself after a while.
+/// Shows a message that leaves by itself after a while. Returns at once.
 pub fn inform(message: std.ffi.CStr) needs { bloodscreen.native.Cf } {
     let title = bloodscreen.native.Cf.string(0, message, bloodscreen.native.UTF8)
-    let response: u64 = 0
-    let _ = bloodscreen.native.Cf.ask(CONFIRM_SECONDS, 0, 0, 0, 0, title, 0, 0, 0, 0, mut response)
+    let _ = bloodscreen.native.Cf.notice(15.0, 1, 0, 0, 0, title, 0, 0)
     bloodscreen.native.Cf.release(title)
-}
-
-/// Seconds to confirm a new resolution before the old one returns.
-priv const CONFIRM_SECONDS: f64 = 15.0
-
-/// False on "Go back", on a timeout, and when the question cannot be shown.
-priv fn keep_mode() -> bool needs { bloodscreen.native.Cf } {
-    let title = bloodscreen.native.Cf.string(0, c"Keep this resolution?", bloodscreen.native.UTF8)
-    let body = bloodscreen.native.Cf.string(0, c"The previous one returns in 15 seconds.", bloodscreen.native.UTF8)
-    let keep = bloodscreen.native.Cf.string(0, c"Keep", bloodscreen.native.UTF8)
-    let back = bloodscreen.native.Cf.string(0, c"Go back", bloodscreen.native.UTF8)
-    let response: u64 = 3
-    let rc = bloodscreen.native.Cf.ask(CONFIRM_SECONDS, 0, 0, 0, 0, title, body, keep, back, 0, mut response)
-    for s in [title, body, keep, back] { bloodscreen.native.Cf.release(s) }
-    rc == 0 && (response & 3) == 0
 }
 
 @c_fn("bloodscreen_mode_picked")
 pub fn mode_picked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, item: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let tag = bloodscreen.ui.Ui.tag(item)
-        let id = tag_display(tag)
-        let .Some(before) = bloodscreen.display.current(id) else { return }
-        if before.id == tag_value(tag) { return }
-        if (try bloodscreen.display.switch_to(id, tag_value(tag), .UntilLogout)) is .Err(_) {
-            inform(c"This resolution couldn't be used.")
-        } else if !keep_mode() {
-            if (try bloodscreen.display.switch_to(id, before.id, .UntilLogout)) is .Err(_) {
-                inform(c"The previous resolution couldn't be restored.")
-            }
-        } else if (try bloodscreen.display.switch_to(id, tag_value(tag), .ForGood)) is .Err(_) {
-            inform(c"This resolution lasts only until you log out.")
-        }
-        rebuild(this, id)
+        bloodscreen.confirm.try_out(this, tag_display(tag), tag_value(tag))
+        refresh(this)
     }
 }
 
+/// An unanswered question ends like any other: with the previous resolution.
+@c_fn("bloodscreen_quitting")
+pub fn quitting(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _note: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { bloodscreen.confirm.go_back(this) }
+}
+
 /// Opens the panel below the icon.
-pub fn open_panel(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+pub fn open_panel(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
     let .Some(button) = bloodscreen.ui.object(panel, c"button") else { return }
     rebuild(panel, bloodscreen.ui.number(panel, c"picked").to_u32())
@@ -854,22 +867,24 @@ pub fn open_panel(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, bloodscr
 /// A display came, went or changed its resolution.
 @c_fn("bloodscreen_screens_changed")
 pub fn screens_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _note: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         if bloodscreen.ui.number(this, c"demo") > 0 { return }
         bloodscreen.levels.refresh(this)
-        if bloodscreen.ui.object(this, c"popover") is .Some(popover) { if bloodscreen.ui.Ui.is_shown(popover) { refresh(this) } }
+        bloodscreen.veil.refit(this)
+        bloodscreen.confirm.settle(this)
+        refresh_open(this)
     }
 }
 
 @c_fn("bloodscreen_toggle")
 pub fn toggle(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, button: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let .Some(popover) = bloodscreen.ui.object(this, c"popover") else { return }
         if bloodscreen.ui.Ui.is_shown(popover) { bloodscreen.ui.Ui.close(popover, button) } else { open_panel(this) }
     }
 }
 
-priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks } {
+priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks } {
     let panel = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSObject"), c"BloodScreenPanel", 0)
     bloodscreen.ui.add_number_field(panel, c"popover")
     bloodscreen.ui.add_number_field(panel, c"picked")
@@ -879,7 +894,11 @@ priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Ca
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenMode:"), Callbacks.mode(), c"v@:@")
     bloodscreen.settings.add_methods(panel)
     bloodscreen.levels.add_methods(panel)
+    bloodscreen.veil.add_methods(panel)
+    bloodscreen.veil.define_class()
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationDidChangeScreenParameters:"), Callbacks.screens(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationWillTerminate:"), Callbacks.quitting(), c"v@:@")
+    bloodscreen.confirm.add_methods(panel)
     bloodscreen.pour.add_methods(panel)
     bloodscreen.tour.add_methods(panel)
     bloodscreen.pour.define_class()
@@ -916,7 +935,7 @@ pub struct Launch {
 }
 
 /// Shows the icon and runs until the user quits.
-pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks } {
+pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks } {
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let _ = bloodscreen.ui.Ui.set_activation_policy(app, 1)
     define_classes()
@@ -954,6 +973,7 @@ pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf,
     for s in [own, symbol, label] { bloodscreen.ui.Ui.release(s) }
     bloodscreen.ui.Ui.set_delegate(app, panel)
     bloodscreen.levels.start(panel)
+    bloodscreen.veil.start(panel)
     if how.samples == 0 { bloodscreen.levels.refresh(panel) }
     // Made-up displays are for looking at the panel and leave a real first launch untouched.
     if how.welcome || (how.samples == 0 && !bloodscreen.settings.welcomed()) { bloodscreen.pour.start(panel) }

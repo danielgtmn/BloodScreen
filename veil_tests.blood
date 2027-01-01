@@ -1,0 +1,14 @@
+namespace bloodscreen.veil
+
+test "dimming never turns the screen fully black" {
+    assert blackness(0) == 0.0
+    assert blackness(100) < 0.9 && blackness(100) > 0.8
+    assert blackness(500) == blackness(100)
+}
+
+test "extra brightness stays within what the display has room for" {
+    assert gain(0, 4.0) == 1.0
+    assert gain(100, 4.0) > 1.59 && gain(100, 4.0) < 1.61
+    assert gain(100, 1.2) == 1.2
+    assert gain(100, 0.5) == 1.0
+}

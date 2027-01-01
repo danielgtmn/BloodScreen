@@ -65,7 +65,7 @@ pub fn tried(panel: bloodscreen.ui.Obj, s: Step, displays: u64) -> bool needs { 
 
 @c_fn("bloodscreen_tour_start")
 pub fn tour_start(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         bloodscreen.ui.set_number(this, c"tour", 1)
         bloodscreen.ui.set_number(this, c"tour_list", if bloodscreen.settings.layout() == .List { 1 } else { 0 })
         if bloodscreen.ui.object(this, c"window") is .Some(w) { bloodscreen.ui.Ui.close_window(w) }
@@ -75,7 +75,7 @@ pub fn tour_start(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: b
 
 @c_fn("bloodscreen_tour_next")
 pub fn tour_next(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         bloodscreen.ui.set_number(this, c"tour", bloodscreen.ui.number(this, c"tour") + 1)
         bloodscreen.menubar.refresh(this)
     }
@@ -84,7 +84,7 @@ pub fn tour_next(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bl
 /// Shows the other layout at once, so both can be compared before choosing.
 @c_fn("bloodscreen_tour_layout")
 pub fn tour_layout(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         bloodscreen.settings.choose(if bloodscreen.settings.layout() == .List { .Desk } else { .List })
         bloodscreen.menubar.refresh(this)
     }
@@ -92,7 +92,7 @@ pub fn tour_layout(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: 
 
 @c_fn("bloodscreen_tour_skip")
 pub fn tour_skip(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+    provide { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         bloodscreen.ui.set_number(this, c"tour", 0)
         bloodscreen.menubar.refresh(this)
     }

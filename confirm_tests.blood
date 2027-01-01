@@ -1,0 +1,6 @@
+namespace bloodscreen.confirm
+
+test "the countdown speaks properly to the last second" {
+    assert words(15) == "The previous one returns in 15 seconds."
+    assert words(1) == "The previous one returns in 1 second."
+}

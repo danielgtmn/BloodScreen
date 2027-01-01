@@ -1,0 +1,210 @@
+/// Makes a display darker than its minimum, or brighter than its usual maximum, with a window laid
+/// over it. Dimming is plain black, let through in part. Extra brightness multiplies the picture
+/// into the range that XDR displays keep for HDR. Either ends with the app, so it can't get stuck.
+namespace bloodscreen.veil
+
+/// Even full dimming leaves this much of the picture, so the way back stays visible.
+priv const DARKEST: f64 = 0.15
+/// More would outrun what the display can hold over a whole screen.
+priv const BRIGHTEST: f64 = 1.6
+
+pub extern service Metal { fn device() -> Option<bloodscreen.ui.Obj> = "MTLCreateSystemDefaultDevice" }
+pub extern service Callbacks { @c_symbol("bloodscreen_veil_tick") fn tick() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()> }
+
+/// How black the window is for a dimming of `percent`.
+pub fn blackness(percent: u64) -> f64 { std.num.min(percent, 100).to_f64() / 100.0 * (1.0 - DARKEST) }
+
+/// What the picture is multiplied by, never more than the display has room for right now.
+pub fn gain(percent: u64, room: f64) -> f64 {
+    let wanted = 1.0 + std.num.min(percent, 100).to_f64() / 100.0 * (BRIGHTEST - 1.0)
+    std.num.max(std.num.min(wanted, room), 1.0)
+}
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    for name in [c"veils", c"veil_timer"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenVeil:"), Callbacks.tick(), c"v@:@")
+}
+
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } { bloodscreen.ui.set_object(panel, c"veils", bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableDictionary"))) }
+
+priv fn key_of(id: u32, c: bloodscreen.ddc.Control) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    bloodscreen.ui.Ui.boxed(bloodscreen.ui.Ui.class(c"NSNumber"), id.to_u64() * 256 + bloodscreen.ddc.code(c).to_u64())
+}
+
+/// The system's entry for a display, which mirrored ones don't have.
+pub fn screen_of(id: u32) -> Option<bloodscreen.ui.Obj> needs { bloodscreen.ui.Ui } {
+    let screens = bloodscreen.ui.Ui.screens(bloodscreen.ui.Ui.class(c"NSScreen"))
+    let key = bloodscreen.ui.text("NSScreenNumber")
+    defer bloodscreen.ui.Ui.release(key)
+    for i in 0..bloodscreen.ui.Ui.count(screens) {
+        let screen = bloodscreen.ui.Ui.at(screens, i)
+        if bloodscreen.ui.Ui.entry(bloodscreen.ui.Ui.device(screen), key) is .Some(n) { if bloodscreen.ui.Ui.unboxed(n) == id.to_u64() { return .Some(screen) } }
+    }
+    .None
+}
+
+/// Whether a display keeps a brighter range for HDR.
+pub fn can_boost(id: u32) -> bool needs { bloodscreen.ui.Ui } {
+    if screen_of(id) is .Some(s) { bloodscreen.ui.Ui.most_room(s) >= 2.0 } else { false }
+}
+
+priv fn cover(frame: bloodscreen.stage.Rect) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
+    let w = bloodscreen.ui.Ui.init_window(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSWindow")), frame, 0, 2, false)
+    bloodscreen.ui.Ui.set_released_when_closed(w, false)
+    bloodscreen.ui.Ui.set_opaque(w, false)
+    bloodscreen.ui.Ui.set_shadow(w, false)
+    bloodscreen.ui.Ui.ignore_mouse(w, true)
+    // On every space, still while spaces slide, and over full-screen apps.
+    bloodscreen.ui.Ui.set_spaces(w, 1 + 16 + 256)
+    // Screenshots show the picture, not the veil.
+    bloodscreen.ui.Ui.set_sharing(w, 0)
+    w
+}
+
+/// Draws the multiplying layer once. It stays until the next call.
+priv fn paint(layer: bloodscreen.ui.Obj, k: f64) needs { bloodscreen.ui.Ui } {
+    let .Some(drawable) = bloodscreen.ui.Ui.next_drawable(layer) else { return }
+    let pass = bloodscreen.ui.Ui.render_pass(bloodscreen.ui.Ui.class(c"MTLRenderPassDescriptor"))
+    let target = bloodscreen.ui.Ui.attachment(bloodscreen.ui.Ui.attachments(pass), 0)
+    bloodscreen.ui.Ui.set_texture(target, bloodscreen.ui.Ui.texture(drawable))
+    bloodscreen.ui.Ui.set_load(target, 2)
+    bloodscreen.ui.Ui.set_store(target, 1)
+    bloodscreen.ui.Ui.set_clear(target, bloodscreen.stage.Rect { x: k, y: k, w: k, h: 1.0 })
+    let .Some(queue) = bloodscreen.ui.object(layer, c"queue") else { return }
+    let buffer = bloodscreen.ui.Ui.command_buffer(queue)
+    bloodscreen.ui.Ui.end_encoding(bloodscreen.ui.Ui.encoder(buffer, pass))
+    bloodscreen.ui.Ui.present(buffer, drawable)
+    bloodscreen.ui.Ui.commit(buffer)
+}
+
+priv fn boost_layer() -> Option<bloodscreen.ui.Obj> needs { bloodscreen.ui.Ui, Metal, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let .Some(device) = Metal.device() else { return .None }
+    let layer = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"BloodScreenBoost"))
+    bloodscreen.ui.Ui.set_device(layer, device)
+    bloodscreen.ui.set_object(layer, c"queue", bloodscreen.ui.Ui.command_queue(device))
+    bloodscreen.ui.Ui.release(device)
+    // Half-float pixels, the only ones that hold values above white.
+    bloodscreen.ui.Ui.set_pixel_format(layer, 115)
+    let name = bloodscreen.native.Cf.string(0, c"kCGColorSpaceExtendedLinearDisplayP3", bloodscreen.native.UTF8)
+    let space = bloodscreen.native.Cg.color_space(name)
+    bloodscreen.ui.Ui.set_color_space(layer, space)
+    bloodscreen.native.Cf.release(space)
+    bloodscreen.native.Cf.release(name)
+    bloodscreen.ui.Ui.use_bright_range(layer, true)
+    bloodscreen.ui.Ui.set_opaque(layer, false)
+    bloodscreen.ui.Ui.set_drawable_size(layer, bloodscreen.ui.Point { x: 8.0, y: 8.0 })
+    let filter = bloodscreen.ui.text("multiplyBlendMode")
+    bloodscreen.ui.Ui.set_blend(layer, filter)
+    bloodscreen.ui.Ui.release(filter)
+    .Some(layer)
+}
+
+pub fn define_class() needs { bloodscreen.ui.Ui } {
+    let boost = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"CAMetalLayer"), c"BloodScreenBoost", 0)
+    bloodscreen.ui.add_number_field(boost, c"queue")
+    bloodscreen.ui.Ui.register_class(boost)
+}
+
+priv fn room(id: u32) -> f64 needs { bloodscreen.ui.Ui } { if screen_of(id) is .Some(s) { bloodscreen.ui.Ui.room(s) } else { 1.0 } }
+
+/// Lays a veil of `percent` over a display, changes it, or takes it away at 0.
+pub fn set(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, Metal, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let .Some(veils) = bloodscreen.ui.object(panel, c"veils") else { return }
+    let key = key_of(id, c)
+    let old = bloodscreen.ui.Ui.entry(veils, key)
+    let screen = screen_of(id)
+    if percent == 0 || screen is .None {
+        if old is .Some(w) {
+            if c == .Boost { free_queue(w) }
+            bloodscreen.ui.Ui.close_window(w)
+            bloodscreen.ui.Ui.drop_entry(veils, key)
+        }
+        return
+    }
+    let .Some(s) = screen else { return }
+    let window = match old {
+        .Some(w) => w
+        .None => {
+            let w = cover(bloodscreen.ui.Ui.frame(s))
+            if c == .Boost {
+                let .Some(layer) = boost_layer() else {
+                    bloodscreen.ui.Ui.release(w)
+                    return
+                }
+                bloodscreen.ui.Ui.set_background(w, bloodscreen.ui.Ui.clear_color(bloodscreen.ui.Ui.class(c"NSColor")))
+                let f = bloodscreen.ui.Ui.frame(s)
+                let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: f.w, h: f.h })
+                bloodscreen.ui.Ui.set_layer(view, layer)
+                bloodscreen.ui.Ui.set_layered(view, true)
+                bloodscreen.ui.Ui.release(layer)
+                bloodscreen.ui.Ui.set_window_view(w, view)
+                bloodscreen.ui.Ui.release(view)
+                // Below the dimming, above everything else.
+                bloodscreen.ui.Ui.set_level(w, 998)
+            } else {
+                bloodscreen.ui.Ui.set_background(w, bloodscreen.ui.Ui.rgb(bloodscreen.ui.Ui.class(c"NSColor"), 0.0, 0.0, 0.0, 1.0))
+                bloodscreen.ui.Ui.set_level(w, 999)
+            }
+            bloodscreen.ui.Ui.put(veils, w, key)
+            bloodscreen.ui.Ui.release(w)
+            w
+        }
+    }
+    bloodscreen.ui.Ui.set_window_frame(window, bloodscreen.ui.Ui.frame(s), true)
+    if c == .Boost {
+        if bloodscreen.ui.Ui.layer(bloodscreen.ui.Ui.window_view(window)) is .Some(layer) { paint(layer, gain(percent, std.num.max(room(id), 1.05))) }
+        watch(panel)
+    } else {
+        bloodscreen.ui.Ui.set_alpha(window, blackness(percent))
+    }
+    bloodscreen.ui.Ui.show_window(window)
+}
+
+priv fn free_queue(window: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    let .Some(layer) = bloodscreen.ui.Ui.layer(bloodscreen.ui.Ui.window_view(window)) else { return }
+    if bloodscreen.ui.object(layer, c"queue") is .Some(queue) { bloodscreen.ui.Ui.release(queue) }
+    bloodscreen.ui.set_number(layer, c"queue", 0)
+}
+
+/// Puts every veil where its display is now; those of displays that left go with them.
+pub fn refit(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Metal, bloodscreen.native.Cf, bloodscreen.native.Cg } {
+    let .Some(veils) = bloodscreen.ui.object(panel, c"veils") else { return }
+    let keys = bloodscreen.ui.Ui.keys(veils)
+    for i in 0..bloodscreen.ui.Ui.count(keys) {
+        let raw = bloodscreen.ui.Ui.unboxed(bloodscreen.ui.Ui.at(keys, i))
+        let id = (raw / 256).to_u32()
+        let c: bloodscreen.ddc.Control = if raw % 256 == bloodscreen.ddc.code(.Boost).to_u64() { .Boost } else { .Dimming }
+        let percent = bloodscreen.levels.known(panel, id, c) ?? 0
+        set(panel, id, c, percent)
+        if screen_of(id) is .None { bloodscreen.levels.remember(panel, id, c, 0) }
+    }
+}
+
+/// The room for extra brightness grows over a second or two and shrinks when the display gets
+/// warm, so the picture follows it while any is in use.
+priv fn watch(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"veil_timer") is .Some(_) { return }
+    bloodscreen.ui.set_object(panel, c"veil_timer", bloodscreen.ui.Ui.timer(bloodscreen.ui.Ui.class(c"NSTimer"), 0.5, panel, bloodscreen.ui.Ui.sel(c"bloodscreenVeil:"), 0, true))
+}
+
+@c_fn("bloodscreen_veil_tick")
+pub fn veil_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, timer: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui } {
+        let .Some(veils) = bloodscreen.ui.object(this, c"veils") else { return }
+        let keys = bloodscreen.ui.Ui.keys(veils)
+        let used = false
+        for i in 0..bloodscreen.ui.Ui.count(keys) {
+            let key = bloodscreen.ui.Ui.at(keys, i)
+            let raw = bloodscreen.ui.Ui.unboxed(key)
+            if raw % 256 != bloodscreen.ddc.code(.Boost).to_u64() { continue }
+            used = true
+            let id = (raw / 256).to_u32()
+            let .Some(w) = bloodscreen.ui.Ui.entry(veils, key) else { continue }
+            if bloodscreen.ui.Ui.layer(bloodscreen.ui.Ui.window_view(w)) is .Some(layer) { paint(layer, gain(bloodscreen.levels.known(this, id, .Boost) ?? 0, room(id))) }
+        }
+        if !used {
+            bloodscreen.ui.Ui.stop_timer(timer)
+            bloodscreen.ui.set_number(this, c"veil_timer", 0)
+        }
+    }
+}
