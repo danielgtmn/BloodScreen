@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BloodScreen: display control for the Mac menu bar</title>
+<meta name="description" content="Free and open-source control for your Mac's displays: brightness, volume, resolutions and sharper text, from the menu bar.">
+<link rel="icon" href="icon.svg">
+<style>
+  :root { color-scheme: light dark; --glass: #1d0b10; --low: #8e0b22; --high: #d9263f; --text: light-dark(#1d0b10, #f6eef0); --quiet: light-dark(#6d5a60, #b9a6ac); --ground: light-dark(#fff, #14070b); }
+  body { margin: 0; background: var(--ground); color: var(--text); font: 17px/1.55 -apple-system, system-ui, sans-serif; }
+  main { max-width: 40rem; margin: 0 auto; padding: 4rem 1.5rem; }
+  .screen { position: relative; height: 15rem; border-radius: 18px; background: var(--glass); overflow: hidden; border: 1px solid var(--quiet); }
+  .screen svg { position: absolute; inset: auto 0 0; width: 100%; height: 72%; }
+  .screen h1 { position: absolute; left: 1.5rem; bottom: 1.1rem; margin: 0; color: #fff; font-size: 2.1rem; line-height: 1.15; letter-spacing: -.02em; }
+  p { margin: 1.5rem 0; }
+  ul { padding-left: 1.2rem; } li { margin: .5rem 0; }
+  .quiet { color: var(--quiet); font-size: .95rem; }
+  a { color: light-dark(#b0142d, #ff7a86); text-underline-offset: .15em; }
+</style>
+<main>
+  <div class="screen">
+    <svg viewBox="0 0 640 180" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="f" x1="0" y1="1" x2="0" y2="0"><stop stop-color="#8e0b22"/><stop offset="1" stop-color="#d9263f"/></linearGradient></defs>
+      <path d="M0 14C213 34 427-6 640 14V180H0Z" fill="url(#f)"/>
+    </svg>
+    <h1>BloodScreen</h1>
+  </div>
+  <p>Control your Mac's displays from the menu bar. Each one is drawn where it stands on your desk and filled as high as it is bright. Drag to change it.</p>
+  <ul>
+    <li>Brightness, contrast and volume of monitors that support it</li>
+    <li>Dimming below a monitor's minimum, and extra brightness on XDR displays</li>
+    <li>Every resolution, and sharper text on monitors macOS has no sharp sizes for</li>
+    <li>Brightness and volume keys, and your own shortcuts</li>
+  </ul>
+  <p>There is no download yet. Until the first release you can <a href="https://github.com/danielgtmn/BloodScreen#build">build it from source</a>.</p>
+  <p class="quiet">Needs macOS 15 or newer on Apple Silicon. Free and open source under the <a href="https://github.com/danielgtmn/BloodScreen/blob/main/LICENSE">MIT license</a>, written in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
+</main>
+</html>

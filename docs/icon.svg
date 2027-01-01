@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1a22"/><stop offset="1" stop-color="#14070b"/></linearGradient>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9ced1"/></linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a5f"/><stop offset="1" stop-color="#b80f2a"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tile)"/>
+  <path d="M462 660H562V752H462Z" fill="#b9abb0"/>
+  <rect x="362" y="738" width="300" height="40" rx="20" fill="url(#frame)"/>
+  <rect x="222" y="262" width="580" height="412" rx="64" fill="url(#frame)"/>
+  <rect x="258" y="298" width="508" height="340" rx="34" fill="#1d0b10"/>
+  <path d="M512 332C549 390 604 446 604 510A92 92 0 0 1 420 510C420 446 475 390 512 332Z" fill="url(#drop)"/>
+  <path d="M456 510A56 56 0 0 0 500 564" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="18" stroke-linecap="round"/>
+</svg>
