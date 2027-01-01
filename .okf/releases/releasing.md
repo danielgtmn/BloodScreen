@@ -1,0 +1,47 @@
+---
+type: Playbook
+title: "Publishing a version"
+description: "Raise the version, describe it, merge, push a tag. GitHub does the rest."
+tags: [release, ci]
+status: stable
+generated: { by: claude-code/claude-opus-5-6, at: 2027-01-01T19:47:49Z }
+stale_after: 2028-01-31
+sources:
+  - id: release-yml
+    resource: https://github.com/danielgtmn/BloodScreen/blob/main/.github/workflows/release.yml
+    title: .github/workflows/release.yml
+  - id: release-sh
+    resource: https://github.com/danielgtmn/BloodScreen/blob/main/scripts/release.sh
+    title: scripts/release.sh
+  - id: page-yml
+    resource: https://github.com/danielgtmn/BloodScreen/blob/main/.github/workflows/page.yml
+    title: .github/workflows/page.yml
+---
+
+# Steps
+
+1. Raise `version` in `package.blood` and add a section `## <version>` to `CHANGELOG.md`.
+2. Bring both to `main` with a pull request.
+3. `git tag v1.2.3 origin/main && git push origin v1.2.3`
+
+# What GitHub does
+
+1. Stops if the tag and `package.blood` disagree.[^release-yml]
+2. Checks, lints, tests and builds on macOS 26. An older SDK gives controls an older look.
+3. Signs with Developer ID, has Apple notarise the app, and attaches the ticket.[^release-sh]
+4. Makes small updates from the last versions and the signed `appcast.xml`.
+5. Publishes the release, then the [page](https://danielgtmn.github.io/BloodScreen/), which takes `appcast.xml` from the latest release.[^page-yml]
+
+Started by hand, the workflow does everything but publish and keeps the result for seven days.
+
+# Keys
+
+They are in the repository's `release` environment, which only `main` and version tags can use. The Developer ID certificate runs out on 2028-01-31. The key that signs updates can't be replaced, see [updates](/releases/updates.md).
+
+# Not yet seen
+
+Version 1.0.0 was published before `appcast.xml` moved from `main` to the release. Watch the last two steps when the next version goes out.
+
+[^release-yml]: .github/workflows/release.yml
+[^release-sh]: scripts/release.sh
+[^page-yml]: .github/workflows/page.yml
