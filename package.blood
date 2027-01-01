@@ -1,7 +1,7 @@
 /// BloodScreen: open-source display control for macOS 15+ on Apple Silicon.
 Package {
     name: "bloodscreen"
-    version: "0.1.0"
+    version: "1.0.0"
     entry: "bloodscreen.main"
     toolchain: "0.0.30"
     caps: [.Env, .Stdio]

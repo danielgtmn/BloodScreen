@@ -28,10 +28,10 @@ pub fn words(s: Step, list: bool) -> str {
     match s {
         .Brightness => if list { "Drag inside a bar to change that display's brightness." } else { "Drag up or down inside a display to change its brightness." }
         .Pick => "Click another display to see its controls."
-        .Levels => "Contrast and volume, on monitors that let you change them."
-        .Resolution => "Change the resolution. It goes back after 15 seconds unless you keep it."
+        .Levels => "Contrast and volume, and dimming below the monitor's minimum."
+        .Resolution => "Change the resolution or get sharper text. It goes back unless you keep it."
         .Layouts => "There are two layouts."
-        .Settings => "Settings has the layouts, opening at login and this tour."
+        .Settings => "Settings has the layouts, the brightness keys and this tour."
     }
 }
 
