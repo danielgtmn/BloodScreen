@@ -10,7 +10,7 @@ Needs macOS 15 or newer on Apple Silicon.
 ## What it does
 
 - **Brightness, contrast and volume** of external monitors that support it, and brightness of built-in displays. Displays without a brightness of their own get one from the app.
-- **Dimming** below a monitor's minimum.
+- **Dimming** below a monitor's minimum. It is remembered for each display, unless you turn that off.
 - **Extra brightness** on XDR displays, beyond their usual maximum. It uses more power and makes the display warmer.
 - **Resolutions**, including ones macOS hides. A change goes back after 15 seconds unless you keep it.
 - **Sharper text** on monitors that macOS offers no sharp sizes for.

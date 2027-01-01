@@ -85,15 +85,18 @@ pub fn mode_title(m: bloodscreen.display.Mode) -> str {
 /// Sets a level: at once on Apple's displays, through the monitors' queue on others.
 pub fn apply(panel: bloodscreen.ui.Obj, id: u32, c: bloodscreen.ddc.Control, percent: u64) needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     if bloodscreen.ui.number(panel, c"demo") > 0 { return }
-    if c == .Dimming || c == .Boost {
+    if c == .Dimming {
+        bloodscreen.veil.dim(panel, id, percent)
+        return
+    }
+    if c == .Boost {
         bloodscreen.levels.remember(panel, id, c, percent)
         bloodscreen.veil.set(panel, id, c, percent)
         return
     }
     if c == .Brightness && bloodscreen.levels.lacks_brightness(panel, id) {
         // The app's own brightness: less of it is more dimming.
-        bloodscreen.levels.remember(panel, id, .Dimming, 100 - std.num.min(percent, 100))
-        bloodscreen.veil.set(panel, id, .Dimming, 100 - std.num.min(percent, 100))
+        bloodscreen.veil.dim(panel, id, 100 - std.num.min(percent, 100))
         return
     }
     if c == .Brightness && bloodscreen.backlight.read(id) is .Some(_) {
@@ -923,6 +926,7 @@ pub fn screens_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _note
         bloodscreen.levels.refresh(this)
         bloodscreen.sharp.tend(this)
         bloodscreen.veil.refit(this)
+        bloodscreen.veil.redim(this)
         bloodscreen.confirm.settle(this)
         refresh_open(this)
     }
@@ -1032,7 +1036,10 @@ pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf,
     bloodscreen.levels.start(panel)
     bloodscreen.veil.start(panel)
     bloodscreen.sharp.start(panel)
-    if how.samples == 0 { bloodscreen.sharp.tend(panel) }
+    if how.samples == 0 {
+        bloodscreen.sharp.tend(panel)
+        bloodscreen.veil.redim(panel)
+    }
     if how.samples == 0 { bloodscreen.levels.refresh(panel) }
     if how.samples == 0 {
         bloodscreen.shortcuts.start(panel)

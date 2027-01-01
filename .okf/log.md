@@ -1,5 +1,8 @@
 # Update Log
 
+## 2027-01-02
+* **Update**: Dimming is saved for each display and comes back — [architecture/dimming-and-extra-brightness](/architecture/dimming-and-extra-brightness.md).
+
 ## 2027-01-01
 * **Creation**: How BloodScreen is put together — [architecture/overview](/architecture/overview.md).
 * **Creation**: The panel and how it keeps state — [architecture/panel](/architecture/panel.md).

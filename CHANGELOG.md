@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.0
+
+- Dimming is remembered for each display and comes back when you reconnect it or start the app again. You can turn this off in the settings
+
 ## 1.0.0
 
 The first version.
