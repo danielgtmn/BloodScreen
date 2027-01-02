@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.2.3
 
 - BloodScreen now comes as a disk image: open it and drag the app into your Applications folder
 
