@@ -39,7 +39,11 @@ Every 15 seconds `tend` looks at the time, the battery and the heat, and sets th
 - At 10 % on battery.
 - At the heat macOS calls "serious", if the lid option is on: the Mac may be in a bag.
 
-Whether it is on is not saved. After a restart the Mac sleeps as usual.
+Whether it is on is not saved. After a restart the Mac sleeps as usual. The duration last picked is, as `awake_choice`, and the switch uses it.
+
+# In the panel
+
+It has a card of its own, as it concerns the Mac and not a display. Picking a duration also turns it on. After a click on the switch the panel is rebuilt 0.3 seconds later, so that the switch can finish sliding.
 
 [^awake]: src/awake.blood
 [^xnu]: RootDomainUserClient.cpp

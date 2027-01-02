@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Keeping the Mac awake has a card of its own with a switch, apart from the displays. It remembers how long you last chose
+
 ## 1.2.0
 
 - Keep awake: stops the Mac from going to sleep for 1 hour, 4 hours or until you turn it off. The icon in the menu bar is filled while it is on

@@ -65,6 +65,10 @@ pub fn redims() -> bool needs { bloodscreen.ui.Ui } { saved("forget_dimming") !=
 pub fn lid_wanted() -> bool needs { bloodscreen.ui.Ui } { saved("awake_lid") == 1 }
 pub fn want_lid(on: bool) needs { bloodscreen.ui.Ui } { save("awake_lid", if on { 1 } else { 0 }) }
 
+/// The duration last picked for keeping the Mac awake; 0 for none yet.
+pub fn awake_choice() -> u64 needs { bloodscreen.ui.Ui } { std.num.max(saved("awake_choice"), 0).to_u64() }
+pub fn keep_awake_choice(choice: u64) needs { bloodscreen.ui.Ui } { save("awake_choice", choice.to_i64()) }
+
 /// Remembers that the app holds the lid, for the next start after a crash.
 pub fn lid_noted() -> bool needs { bloodscreen.ui.Ui } { saved("lid_held") == 1 }
 pub fn note_lid(on: bool) needs { bloodscreen.ui.Ui } { if lid_noted() != on { save("lid_held", if on { 1 } else { 0 }) } }
@@ -302,7 +306,7 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     }
     if lid {
         y = y - LINE
-        add_option(view, panel, "Keep awake with the lid closed too", "Turns off at 10% battery or when the Mac gets hot.", bloodscreen.ui.Ui.sel(c"bloodscreenLid:"), lid_wanted(), y)
+        add_option(view, panel, "Keep Mac awake with the lid closed too", "Turns off at 10% battery or when the Mac gets hot.", bloodscreen.ui.Ui.sel(c"bloodscreenLid:"), lid_wanted(), y)
     }
     if updates {
         y = y - LINE

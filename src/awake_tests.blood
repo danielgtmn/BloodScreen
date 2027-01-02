@@ -21,3 +21,8 @@ test "heat ends it only where the lid may be closed" {
     assert must_end(ALWAYS, 0, MAINS, 1, true) is .None
     assert must_end(ALWAYS, 0, MAINS, 3, false) is .None
 }
+
+test "the switch uses the last duration, or none" {
+    assert usual(1) == 1 && usual(4) == 4
+    assert usual(0) == ALWAYS && usual(7) == ALWAYS && usual(ALWAYS) == ALWAYS
+}
