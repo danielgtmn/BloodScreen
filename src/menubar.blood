@@ -433,12 +433,15 @@ priv fn fit_to_title(popup: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
     bloodscreen.ui.Ui.set_frame(popup, bloodscreen.stage.Rect { w: std.num.min(size.x + 32.0, f.w), ..f })
 }
 
+priv fn card_frame(width: f64) -> bloodscreen.stage.Rect { bloodscreen.stage.Rect { x: PAD - 4.0, y: 44.0, w: width - 2.0 * PAD + 8.0, h: CARD } }
+
 /// Staying awake concerns the Mac and no display, so it has a card of its own with a switch.
 priv fn add_awake(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, width: f64) needs { bloodscreen.ui.Ui } {
     let colors = bloodscreen.ui.Ui.class(c"NSColor")
     let on = bloodscreen.awake.is_on(panel)
-    let y: f64 = 44.0
-    let card = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: PAD - 4.0, y, w: width - 2.0 * PAD + 8.0, h: CARD })
+    let frame = card_frame(width)
+    let y = frame.y
+    let card = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), frame)
     bloodscreen.ui.Ui.set_box_type(card, 4)
     bloodscreen.ui.Ui.set_border_width(card, 0.0)
     bloodscreen.ui.Ui.set_corner_radius(card, 10.0)
@@ -449,9 +452,11 @@ priv fn add_awake(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, width: f6
     let cup = bloodscreen.ui.text(if on { "cup.and.saucer.fill" } else { "cup.and.saucer" })
     let nothing = bloodscreen.ui.text("")
     if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), cup, nothing) is .Some(image) {
-        let icon = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), image)
-        bloodscreen.ui.Ui.set_tint(icon, if on { bloodscreen.ui.Ui.rgb(colors, 0.937, 0.267, 0.345, 1.0) } else { bloodscreen.ui.Ui.secondary_color(colors) })
-        bloodscreen.ui.Ui.set_frame(icon, bloodscreen.stage.Rect { x: PAD + 6.0, y: y + 14.0, w: 24.0, h: 24.0 })
+        // Drawn for its size; a small symbol made bigger looks smudged.
+        let drawn = bloodscreen.ui.Ui.sized_symbol(image, bloodscreen.ui.Ui.symbol_size(bloodscreen.ui.Ui.class(c"NSImageSymbolConfiguration"), 17.0, 0.0))
+        let icon = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), drawn ?? image)
+        bloodscreen.ui.Ui.set_tint(icon, if on { bloodscreen.ui.Ui.accent_color(colors) } else { bloodscreen.ui.Ui.secondary_color(colors) })
+        bloodscreen.ui.Ui.set_frame(icon, bloodscreen.stage.Rect { x: PAD + 4.0, y: y + 14.0, w: 28.0, h: 24.0 })
         bloodscreen.ui.Ui.add_subview(view, icon)
     }
     bloodscreen.ui.Ui.release(cup)
@@ -634,11 +639,12 @@ priv fn mark(panel: bloodscreen.ui.Obj, content: bloodscreen.ui.Obj, step: blood
         .Levels => [pack_tag(id, 18), pack_tag(id, 98)]
         .Resolution => [pack_tag(id, RESOLUTION_TAG)]
         .Settings => [pack_tag(0, SETTINGS_TAG)]
+        .Awake => [pack_tag(0, AWAKE_TAG)]
         _ => []
     }
     for tag in tags {
         let .Some(view) = bloodscreen.ui.Ui.view_with_tag(content, tag) else { continue }
-        let f = bloodscreen.ui.Ui.frame(view)
+        let f = if step == .Awake { card_frame(bloodscreen.ui.Ui.bounds(content).w) } else { bloodscreen.ui.Ui.frame(view) }
         let ring = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: f.x - 5.0, y: f.y - 2.0, w: f.w + 10.0, h: f.h + 4.0 })
         bloodscreen.ui.Ui.set_box_type(ring, 4)
         bloodscreen.ui.Ui.set_border_width(ring, 2.0)

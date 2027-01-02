@@ -36,6 +36,7 @@ A control finds its display through its tag: display id times 1048576, plus a co
 
 - Each display is a vessel, filled as high as it is bright. Red is kept for that; everything else uses system colours, so light and dark both work.
 - Two layouts: **Desk** draws displays where they stand, **List** shows bars.
+- Controls take the red from `AccentColor` in `assets/Assets.car`, named in `Info.plist` as `NSAccentColorName`. macOS uses it only while the user's own accent is "Multicolor". The file is built by `scripts/icon.sh` and kept in the repository, as building it needs Xcode.
 - The panel opens with remembered levels in about 90 ms. Asking monitors first took about 370 ms. Measured on an M4 Max.
 - User-facing text says what something does, never how it is built.
 

@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Sliders, switches and buttons are red like the rest of the app. If you picked an accent color in System Settings, they use that
+- The tour explains keeping the Mac awake
+- The cup beside it is sharper
+
 ## 1.2.1
 
 - Keeping the Mac awake has a card of its own with a switch, apart from the displays. It remembers how long you last chose
