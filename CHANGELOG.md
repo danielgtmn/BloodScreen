@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.2.1
 
 - Keeping the Mac awake has a card of its own with a switch, apart from the displays. It remembers how long you last chose
 
