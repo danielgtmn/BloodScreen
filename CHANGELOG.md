@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 1.2.2
 
 - Sliders, switches and buttons are red like the rest of the app. If you picked an accent color in System Settings, they use that
 - The tour explains keeping the Mac awake
