@@ -35,6 +35,7 @@ BloodScreen is a menu bar app for macOS 15+ on Apple Silicon, written in [Blood]
 | `veil` | [Dimming and extra brightness](/architecture/dimming-and-extra-brightness.md). |
 | `display`, `confirm`, `sharp` | Resolutions, the 15-second question, [sharper text](/architecture/sharper-text.md). |
 | `keys`, `shortcuts` | [Keys and shortcuts](/architecture/keys.md). |
+| `awake` | [Keeping the Mac awake](/architecture/keep-awake.md). |
 | `updates` | [Updates](/releases/updates.md). |
 | `ui`, `native` | Declarations of the system calls, with small helpers. |
 | `demo` | Made-up displays for looking at the panel. |

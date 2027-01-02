@@ -14,6 +14,8 @@ bloodscreen set DISPLAY brightness|contrast|volume PERCENT
 @derive(Copy, Eq, Show)
 pub enum Command {
     MenuBar(bloodscreen.menubar.Launch)
+    /// What the app starts beside itself, see `bloodscreen.awake.watch`. Not for people.
+    Guard
     List
     Modes(u32)
     Switch { display: u32, mode: i32 }
@@ -43,6 +45,7 @@ pub fn parse(args: Vec<str>) -> Command fails { BadUsage } {
     let n = args.len()
     if n == 0 { return .MenuBar(bloodscreen.menubar.Launch {}) }
     if n == 1 && args[0] == "list" { return .List }
+    if n == 1 && args[0] == "guard" { return .Guard }
     if n == 1 && args[0] == "welcome" { return .MenuBar(bloodscreen.menubar.Launch { welcome: true }) }
     if n < 2 { fail BadUsage {} }
     if args[0] == "demo" && (n == 2 || (n == 3 && args[2] == "dark")) {
@@ -79,9 +82,13 @@ priv fn problem(e: monitor.MonitorError) -> str {
     }
 }
 
-priv fn run(c: Command) -> u8 needs { std.sys.Stdio, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } fails { std.sys.IoError } {
+priv fn run(c: Command) -> u8 needs { bloodscreen.awake.Power, std.sys.Stdio, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } fails { std.sys.IoError } {
     match c {
         .MenuBar(_) => 0
+        .Guard => {
+            bloodscreen.awake.watch()
+            0
+        }
         .List => {
             for d in display.online() {
                 let kind = if d.builtin { "built-in" } else { "external" }
@@ -146,11 +153,11 @@ priv fn exchange(d: display.Display, c: ddc.Control, percent: Option<u64>) -> dd
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.Unsafe, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } {
+    provide { std.sys.Host, std.Unsafe, bloodscreen.awake.Power, native.Cf, native.Cg, native.Io, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, output.Calls } {
         try {
             let command = parse(std.os.args())?
             if command is .MenuBar(how) {
-                provide { bloodscreen.ui.Ui, bloodscreen.menubar.Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot, bloodscreen.veil.Metal, bloodscreen.pour.Clock, bloodscreen.levels.Queue } { bloodscreen.menubar.start(how) }
+                provide { bloodscreen.ui.Ui, bloodscreen.awake.Callbacks, bloodscreen.menubar.Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot, bloodscreen.veil.Metal, bloodscreen.pour.Clock, bloodscreen.levels.Queue } { bloodscreen.menubar.start(how) }
                 return 0
             }
             run(command)?

@@ -17,6 +17,7 @@ pub extern service Callbacks {
     @c_symbol("bloodscreen_updates_check") fn check() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_login_changed") fn login() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_redim_changed") fn redim() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_lid_changed") fn lid() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_show_controls") fn controls() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_reopened") fn reopened() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> i64>
 }
@@ -59,6 +60,14 @@ pub fn keep_dimming(key: str, percent: u64) needs { bloodscreen.ui.Ui } { save("
 
 /// Whether displays get their saved dimming back. On unless turned off.
 pub fn redims() -> bool needs { bloodscreen.ui.Ui } { saved("forget_dimming") != 1 }
+
+/// Whether keeping the Mac awake includes a closed lid. Off unless turned on.
+pub fn lid_wanted() -> bool needs { bloodscreen.ui.Ui } { saved("awake_lid") == 1 }
+pub fn want_lid(on: bool) needs { bloodscreen.ui.Ui } { save("awake_lid", if on { 1 } else { 0 }) }
+
+/// Remembers that the app holds the lid, for the next start after a crash.
+pub fn lid_noted() -> bool needs { bloodscreen.ui.Ui } { saved("lid_held") == 1 }
+pub fn note_lid(on: bool) needs { bloodscreen.ui.Ui } { if lid_noted() != on { save("lid_held", if on { 1 } else { 0 }) } }
 
 /// Whether the brightness and volume keys should work on monitors.
 pub fn keys_wanted() -> bool needs { bloodscreen.ui.Ui } { saved("keys") == 1 }
@@ -128,6 +137,7 @@ pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbac
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenCheck:"), Callbacks.check(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLogin:"), Callbacks.login(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenRedim:"), Callbacks.redim(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenLid:"), Callbacks.lid(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), Callbacks.controls(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_question(panel, bloodscreen.ui.Ui.sel(c"applicationShouldHandleReopen:hasVisibleWindows:"), Callbacks.reopened(), c"B@:@B")
 }
@@ -179,14 +189,15 @@ priv fn add_updates(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, y: f64)
     bloodscreen.ui.Ui.add_subview(view, now)
 }
 
-priv fn add_redim(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, y: f64) needs { bloodscreen.ui.Ui } {
-    let t = bloodscreen.ui.text("Remember dimming for each display")
-    let check = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenRedim:"))
+/// A checkbox with a line about it below.
+priv fn add_option(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: str, note: str, action: bloodscreen.ui.Sel, on: bool, y: f64) needs { bloodscreen.ui.Ui } {
+    let t = bloodscreen.ui.text(title)
+    let check = bloodscreen.ui.Ui.checkbox(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, action)
     bloodscreen.ui.Ui.release(t)
-    bloodscreen.ui.Ui.set_state(check, if redims() { 1 } else { 0 })
+    bloodscreen.ui.Ui.set_state(check, if on { 1 } else { 0 })
     bloodscreen.ui.Ui.set_frame(check, bloodscreen.stage.Rect { x: PAD, y: y + 18.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
     bloodscreen.ui.Ui.add_subview(view, check)
-    line(view, "Comes back after reconnecting a display or restarting the app.", font(12.0, 0.0), quiet(), PAD + 20.0, y + 1.0, 16.0)
+    line(view, note, font(12.0, 0.0), quiet(), PAD + 20.0, y + 1.0, 16.0)
 }
 
 priv fn login_state() -> i64 needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.login_status(bloodscreen.ui.Ui.login_item(bloodscreen.ui.Ui.class(c"SMAppService"))) }
@@ -244,8 +255,9 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     let shown = bloodscreen.desk.gather(panel, .None)
     // On first launch there is enough to read; the updater asks by itself later.
     let updates = !welcome && bloodscreen.updates.present(panel)
+    let lid = !welcome && bloodscreen.awake.has_lid(panel)
     let head: f64 = if welcome { WELCOME_HEAD } else { 58.0 }
-    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0 + (if updates { LINE } else { 0.0 }) + (if welcome { 0.0 } else { LINE })
+    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0 + (if updates { LINE } else { 0.0 }) + (if welcome { 0.0 } else { LINE }) + (if lid { LINE } else { 0.0 })
     let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let y = height - head
@@ -286,7 +298,11 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     bloodscreen.ui.Ui.add_subview(view, login)
     if !welcome {
         y = y - LINE
-        add_redim(view, panel, y)
+        add_option(view, panel, "Remember dimming for each display", "Comes back after reconnecting a display or restarting the app.", bloodscreen.ui.Ui.sel(c"bloodscreenRedim:"), redims(), y)
+    }
+    if lid {
+        y = y - LINE
+        add_option(view, panel, "Keep awake with the lid closed too", "Turns off at 10% battery or when the Mac gets hot.", bloodscreen.ui.Ui.sel(c"bloodscreenLid:"), lid_wanted(), y)
     }
     if updates {
         y = y - LINE
@@ -367,6 +383,15 @@ pub fn display_checked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sende
 @c_fn("bloodscreen_redim_changed")
 pub fn redim_changed(_this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
     provide { bloodscreen.ui.Ui } { save("forget_dimming", if bloodscreen.ui.Ui.state(sender) == 1 { 0 } else { 1 }) }
+}
+
+@c_fn("bloodscreen_lid_changed")
+pub fn lid_changed(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, bloodscreen.awake.Power, bloodscreen.native.Io, bloodscreen.native.Cf } {
+        want_lid(bloodscreen.ui.Ui.state(sender) == 1)
+        bloodscreen.awake.tend(this)
+        bloodscreen.ui.Ui.set_state(sender, if lid_wanted() { 1 } else { 0 })
+    }
 }
 
 @c_fn("bloodscreen_show_controls")

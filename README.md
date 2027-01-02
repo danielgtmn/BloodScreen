@@ -16,9 +16,10 @@ Needs macOS 15 or newer on Apple Silicon.
 - **Sharper text** on monitors that macOS offers no sharp sizes for.
 - **Brightness and volume keys** on monitors. Turn them on in the settings; macOS asks for the Accessibility permission.
 - **Your own shortcuts** for the same, which need no permission. The settings list every key.
+- **Keep awake** for 1 hour, 4 hours or until you turn it off, if you like with the lid closed too. It ends at 10% battery, and with the lid option on also when the Mac gets hot.
 - **Two layouts**: your displays drawn as they stand on the desk, or a list. Displays you don't want there can be hidden.
 
-Dimming, extra brightness and sharper text end with the app, so quitting it always brings back the normal picture. Built-in brightness and sharper text use parts of macOS that Apple doesn't document, so a macOS update can break them.
+Dimming, extra brightness, sharper text and keeping awake end with the app, so quitting it always brings back the normal picture and lets the Mac sleep. Built-in brightness and sharper text use parts of macOS that Apple doesn't document, so a macOS update can break them.
 
 ## Build
 

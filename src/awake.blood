@@ -1,0 +1,296 @@
+/// Keeps the Mac awake: for a while or until told otherwise, and if wanted with the lid closed too.
+/// The ordinary part ends with the app by itself. The lid is a switch of the whole system that
+/// outlives the app, so a second copy of the program watches over it, see `watch`.
+namespace bloodscreen.awake
+
+/// The choice that lasts until the user ends it. Other choices are hours.
+pub const ALWAYS: u64 = 1000
+/// Stands for the time at which a running choice ends.
+priv const ENDS: i64 = 2000
+/// On battery it ends here, to leave something for the user.
+priv const LOW: u64 = 10
+/// macOS calls this heat "serious"; the next step is "critical".
+priv const HOT: i64 = 2
+/// How often the time, battery and heat are looked at.
+priv const EVERY: f64 = 15.0
+/// The command for the lid, `kPMSetClamshellSleepState` in IOKit/pwr_mgt/IOPMLibDefs.h.
+priv const LID: u32 = 12
+
+pub extern service Power {
+    fn hold(kind: u64, level: u32, reason: u64, mut id: u32) -> i32 = "IOPMAssertionCreateWithName"
+    fn let_go(id: u32) -> i32 = "IOPMAssertionRelease"
+    fn open(service: u32, task: u32, kind: u32, mut connection: u32) -> i32 = "IOServiceOpen"
+    fn close(connection: u32) -> i32 = "IOServiceClose"
+    fn command(connection: u32, selector: u32, mut input: u64, inputs: u32, output: u64, outputs: u64) -> i32 = "IOConnectCallScalarMethod"
+    fn task() -> u32 = "task_self_trap"
+    fn sources() -> u64 = "IOPSCopyPowerSourcesInfo"
+    fn supply(info: u64) -> u64 = "IOPSGetProvidingPowerSourceType"
+    fn list(info: u64) -> u64 = "IOPSCopyPowerSourcesList"
+    fn describe(info: u64, source: u64) -> u64 = "IOPSGetPowerSourceDescription"
+    fn whole(number: u64, kind: i64, mut value: i64) -> u8 = "CFNumberGetValue"
+    fn parent() -> i32 = "getppid"
+    fn on_signal(signal: i32, what: u64) -> u64 = "signal"
+    fn end(process: i32, signal: i32) -> i32 = "kill"
+}
+
+pub extern service Callbacks {
+    @c_symbol("bloodscreen_awake_picked") fn picked() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_awake_tick") fn tick() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_awake_quit") fn quit() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+}
+
+/// What the Mac runs on. `percent` is 100 where there is no battery.
+@derive(Copy, Eq, Show)
+pub struct Supply { pub battery: bool, pub percent: u64 }
+
+/// Why it ended without the user.
+@derive(Copy, Eq, Show)
+pub enum End { Time, Battery, Heat }
+
+/// Whether it has to end: `until` is a time, or `ALWAYS`. Heat matters with a closed lid only,
+/// where the Mac may be in a bag; an open one is cooled as usual.
+pub fn must_end(until: u64, now: u64, supply: Supply, heat: i64, lid: bool) -> Option<End> {
+    if until != ALWAYS && now >= until { return .Some(.Time) }
+    if supply.battery && supply.percent <= LOW { return .Some(.Battery) }
+    if lid && heat >= HOT { return .Some(.Heat) }
+    .None
+}
+
+/// When a choice made `now` ends.
+pub fn end_of(choice: u64, now: u64) -> u64 { if choice == ALWAYS { ALWAYS } else { now + choice * 3600 } }
+
+pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbacks } {
+    // `awake` is 0 while the Mac may sleep, else when that ends.
+    for name in [c"awake", c"awake_hold", c"awake_timer", c"awake_guard", c"has_lid"] { bloodscreen.ui.add_number_field(panel, name) }
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwake:"), Callbacks.picked(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeTick:"), Callbacks.tick(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationWillTerminate:"), Callbacks.quit(), c"v@:@")
+}
+
+// ---- The lid ----
+
+priv fn root() -> u32 needs { bloodscreen.native.Io } {
+    let iter: u32 = 0
+    if bloodscreen.native.Io.services(0, bloodscreen.native.Io.matching(c"IOPMrootDomain"), mut iter) != 0 { return 0 }
+    let found = bloodscreen.native.Io.next(iter)
+    let _ = bloodscreen.native.Io.release(iter)
+    found
+}
+
+/// Whether this Mac has a lid at all.
+priv fn find_lid() -> bool needs { bloodscreen.native.Io, bloodscreen.native.Cf } {
+    let service = root()
+    if service == 0 { return false }
+    let key = bloodscreen.native.Cf.string(0, c"AppleClamshellState", bloodscreen.native.UTF8)
+    let value = bloodscreen.native.Io.property(service, key, 0, 0)
+    bloodscreen.native.Cf.release(key)
+    let _ = bloodscreen.native.Io.release(service)
+    if value == 0 { return false }
+    bloodscreen.native.Cf.release(value)
+    true
+}
+
+/// Tells macOS whether closing the lid may put the Mac to sleep. It needs no password, and holds
+/// until someone takes it back or the Mac restarts.
+priv fn hold_lid(on: bool) -> bool needs { Power, bloodscreen.native.Io } {
+    let service = root()
+    if service == 0 { return false }
+    let connection: u32 = 0
+    let opened = Power.open(service, Power.task(), 0, mut connection)
+    let _ = bloodscreen.native.Io.release(service)
+    if opened != 0 { return false }
+    let input: u64 = if on { 1 } else { 0 }
+    let done = Power.command(connection, LID, mut input, 1, 0, 0)
+    let _ = Power.close(connection)
+    done == 0
+}
+
+/// What the second copy does: waits until the app is gone, however it went, and gives the lid
+/// back. Signals to quit are ignored, as macOS sends them to both at logout.
+pub fn watch() needs { Power, bloodscreen.native.Io } {
+    for s in [1i32, 2, 15] { let _ = Power.on_signal(s, 1) }
+    while Power.parent() > 1 { let _ = bloodscreen.native.Io.sleep_us(500000) }
+    let _ = hold_lid(false)
+}
+
+priv fn guard_runs(panel: bloodscreen.ui.Obj) -> bool needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"awake_guard") is .Some(g) { bloodscreen.ui.Ui.is_running(g) } else { false }
+}
+
+priv fn start_guard(panel: bloodscreen.ui.Obj) -> bool needs { bloodscreen.ui.Ui } {
+    if guard_runs(panel) { return true }
+    drop_guard(panel)
+    let guard = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSTask"))
+    let words = bloodscreen.ui.Ui.new(bloodscreen.ui.Ui.class(c"NSMutableArray"))
+    let word = bloodscreen.ui.text("guard")
+    bloodscreen.ui.Ui.append(words, word)
+    bloodscreen.ui.Ui.release(word)
+    bloodscreen.ui.Ui.set_program(guard, bloodscreen.ui.Ui.program(bloodscreen.ui.Ui.main_bundle(bloodscreen.ui.Ui.class(c"NSBundle"))))
+    bloodscreen.ui.Ui.set_words(guard, words)
+    bloodscreen.ui.Ui.release(words)
+    if !bloodscreen.ui.Ui.launch(guard, 0) {
+        bloodscreen.ui.Ui.release(guard)
+        return false
+    }
+    bloodscreen.ui.set_object(panel, c"awake_guard", guard)
+    true
+}
+
+priv fn drop_guard(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    if bloodscreen.ui.object(panel, c"awake_guard") is .Some(g) { bloodscreen.ui.Ui.release(g) }
+    bloodscreen.ui.set_number(panel, c"awake_guard", 0)
+}
+
+/// Gives the lid back, if the app holds it.
+priv fn free_lid(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodscreen.native.Io } {
+    let .Some(guard) = bloodscreen.ui.object(panel, c"awake_guard") else { return }
+    // The guard stays if this fails: it tries again when the app ends.
+    if !hold_lid(false) { return }
+    bloodscreen.settings.note_lid(false)
+    // It ignores polite requests.
+    if bloodscreen.ui.Ui.is_running(guard) { let _ = Power.end(bloodscreen.ui.Ui.process_id(guard), 9) }
+    drop_guard(panel)
+}
+
+// ---- Staying awake ----
+
+priv fn supply() -> Supply needs { Power, bloodscreen.native.Cf } {
+    let out = Supply { battery: false, percent: 100 }
+    let info = Power.sources()
+    if info == 0 { return out }
+    defer bloodscreen.native.Cf.release(info)
+    out.battery = bloodscreen.output.words(Power.supply(info)) == "Battery Power"
+    let all = Power.list(info)
+    if all == 0 { return out }
+    defer bloodscreen.native.Cf.release(all)
+    let key = bloodscreen.native.Cf.string(0, c"Current Capacity", bloodscreen.native.UTF8)
+    defer bloodscreen.native.Cf.release(key)
+    for i in 0..bloodscreen.native.Cf.array_len(all) {
+        let source = Power.describe(info, bloodscreen.native.Cf.array_at(all, i))
+        if source == 0 { continue }
+        let number = bloodscreen.native.Cf.entry(source, key)
+        let value: i64 = 0
+        if number != 0 && Power.whole(number, 4, mut value) != 0 { out.percent = std.num.min(out.percent, std.num.max(value, 0).to_u64()) }
+    }
+    out
+}
+
+priv fn now() -> u64 needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.seconds(bloodscreen.ui.Ui.date(bloodscreen.ui.Ui.class(c"NSDate"))).to_u64() }
+
+priv fn heat() -> i64 needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.heat(bloodscreen.ui.Ui.process_info(bloodscreen.ui.Ui.class(c"NSProcessInfo"))) }
+
+pub fn is_on(panel: bloodscreen.ui.Obj) -> bool needs { bloodscreen.ui.Ui } { bloodscreen.ui.number(panel, c"awake") != 0 }
+
+/// Whether the settings offer the lid.
+pub fn has_lid(panel: bloodscreen.ui.Obj) -> bool needs { bloodscreen.ui.Ui } { bloodscreen.ui.number(panel, c"has_lid") == 1 }
+
+/// Also clears up after a crash that took the guard along.
+pub fn start(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf } {
+    bloodscreen.ui.set_number(panel, c"has_lid", if find_lid() { 1 } else { 0 })
+    if bloodscreen.ui.number(panel, c"demo") > 0 { return }
+    if bloodscreen.settings.lid_noted() && hold_lid(false) { bloodscreen.settings.note_lid(false) }
+}
+
+/// Lets the Mac sleep again.
+pub fn stop(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodscreen.native.Io } {
+    bloodscreen.ui.set_number(panel, c"awake", 0)
+    if bloodscreen.ui.object(panel, c"awake_timer") is .Some(t) { bloodscreen.ui.Ui.stop_timer(t) }
+    bloodscreen.ui.set_number(panel, c"awake_timer", 0)
+    let hold = bloodscreen.ui.number(panel, c"awake_hold")
+    if hold != 0 { let _ = Power.let_go(hold.to_u32()) }
+    bloodscreen.ui.set_number(panel, c"awake_hold", 0)
+    free_lid(panel)
+    bloodscreen.menubar.show_awake(panel, false)
+}
+
+/// Brings everything in line with what was chosen. Also asks for the lid anew each time: macOS can
+/// forget it when the charger comes or goes.
+pub fn tend(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf } {
+    let until = bloodscreen.ui.number(panel, c"awake")
+    if until == 0 || bloodscreen.ui.number(panel, c"demo") > 0 { return }
+    let lid = bloodscreen.settings.lid_wanted()
+    if must_end(until, now(), supply(), heat(), lid) is .Some(why) {
+        stop(panel)
+        match why {
+            .Time => {}
+            .Battery => bloodscreen.menubar.inform(c"Keep awake was turned off because the battery is low.")
+            .Heat => bloodscreen.menubar.inform(c"Keep awake was turned off because the Mac got too hot.")
+        }
+        return
+    }
+    if bloodscreen.ui.number(panel, c"awake_hold") == 0 {
+        let kind = bloodscreen.native.Cf.string(0, c"PreventUserIdleSystemSleep", bloodscreen.native.UTF8)
+        let reason = bloodscreen.native.Cf.string(0, c"Keep awake is on in BloodScreen", bloodscreen.native.UTF8)
+        let id: u32 = 0
+        let held = Power.hold(kind, 255, reason, mut id)
+        bloodscreen.native.Cf.release(reason)
+        bloodscreen.native.Cf.release(kind)
+        if held != 0 {
+            stop(panel)
+            bloodscreen.menubar.inform(c"The Mac couldn't be kept awake.")
+            return
+        }
+        bloodscreen.ui.set_number(panel, c"awake_hold", id.to_u64())
+    }
+    if !lid {
+        free_lid(panel)
+        return
+    }
+    // The guard and the note come first, so nothing can leave the lid held.
+    let guarded = start_guard(panel)
+    if guarded { bloodscreen.settings.note_lid(true) }
+    if !guarded || !hold_lid(true) {
+        free_lid(panel)
+        bloodscreen.settings.want_lid(false)
+        bloodscreen.menubar.inform(c"The Mac can't stay awake with the lid closed.")
+    }
+}
+
+/// Turns it on for a choice from the menu, or off at 0.
+pub fn choose(panel: bloodscreen.ui.Obj, choice: u64) needs { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf } {
+    if choice == 0 {
+        stop(panel)
+        return
+    }
+    bloodscreen.ui.set_number(panel, c"awake", end_of(choice, now()))
+    bloodscreen.menubar.show_awake(panel, true)
+    if bloodscreen.ui.object(panel, c"awake_timer") is .None {
+        bloodscreen.ui.set_object(panel, c"awake_timer", bloodscreen.ui.Ui.timer(bloodscreen.ui.Ui.class(c"NSTimer"), EVERY, panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeTick:"), 0, true))
+    }
+    tend(panel)
+}
+
+/// The choices for the menu with their tags, and the tag of the one in use.
+pub fn choices(panel: bloodscreen.ui.Obj) -> (Vec<(str, i64)>, i64) needs { bloodscreen.ui.Ui } {
+    let out: Vec<(str, i64)> = [("Off", 0), ("For 1 hour", 1), ("For 4 hours", 4), ("Until I turn it off", ALWAYS.to_i64())]
+    let until = bloodscreen.ui.number(panel, c"awake")
+    if until == 0 { return (out, 0) }
+    if until == ALWAYS { return (out, ALWAYS.to_i64()) }
+    let date = bloodscreen.ui.Ui.date_at(bloodscreen.ui.Ui.class(c"NSDate"), until.to_f64())
+    let time = bloodscreen.ui.words(bloodscreen.ui.Ui.short_time(bloodscreen.ui.Ui.class(c"NSDateFormatter"), date, 0, 1))
+    out.push(("Until $time", ENDS))
+    (out, ENDS)
+}
+
+@c_fn("bloodscreen_awake_picked")
+pub fn awake_picked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, item: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        let tag = bloodscreen.ui.Ui.tag(item)
+        // The time it ends is there to be read.
+        if tag != ENDS { choose(this, std.num.max(tag, 0).to_u64()) }
+        bloodscreen.menubar.refresh_open(this)
+    }
+}
+
+@c_fn("bloodscreen_awake_tick")
+pub fn awake_tick(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _timer: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        tend(this)
+        if !is_on(this) { bloodscreen.menubar.refresh_open(this) }
+    }
+}
+
+@c_fn("bloodscreen_awake_quit")
+pub fn awake_quit(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _note: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io } { stop(this) }
+}
