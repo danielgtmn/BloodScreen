@@ -35,6 +35,8 @@ pub extern service Power {
 
 pub extern service Callbacks {
     @c_symbol("bloodscreen_awake_picked") fn picked() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_awake_switched") fn switched() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
+    @c_symbol("bloodscreen_awake_show") fn show() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_awake_tick") fn tick() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
     @c_symbol("bloodscreen_awake_quit") fn quit() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
 }
@@ -63,6 +65,8 @@ pub fn add_methods(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Callbac
     // `awake` is 0 while the Mac may sleep, else when that ends.
     for name in [c"awake", c"awake_hold", c"awake_timer", c"awake_guard", c"has_lid"] { bloodscreen.ui.add_number_field(panel, name) }
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwake:"), Callbacks.picked(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeSwitch:"), Callbacks.switched(), c"v@:@")
+    let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeShow:"), Callbacks.show(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeTick:"), Callbacks.tick(), c"v@:@")
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationWillTerminate:"), Callbacks.quit(), c"v@:@")
 }
@@ -246,7 +250,7 @@ pub fn tend(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodsc
     }
 }
 
-/// Turns it on for a choice from the menu, or off at 0.
+/// Turns it on for a duration, or off at 0.
 pub fn choose(panel: bloodscreen.ui.Obj, choice: u64) needs { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf } {
     if choice == 0 {
         stop(panel)
@@ -260,11 +264,12 @@ pub fn choose(panel: bloodscreen.ui.Obj, choice: u64) needs { bloodscreen.ui.Ui,
     tend(panel)
 }
 
-/// The choices for the menu with their tags, and the tag of the one in use.
+/// The durations for the menu with their tags, and the tag to show: the one in use, or the one the
+/// switch would use.
 pub fn choices(panel: bloodscreen.ui.Obj) -> (Vec<(str, i64)>, i64) needs { bloodscreen.ui.Ui } {
-    let out: Vec<(str, i64)> = [("Off", 0), ("For 1 hour", 1), ("For 4 hours", 4), ("Until I turn it off", ALWAYS.to_i64())]
+    let out: Vec<(str, i64)> = [("For 1 hour", 1), ("For 4 hours", 4), ("Until I turn it off", ALWAYS.to_i64())]
     let until = bloodscreen.ui.number(panel, c"awake")
-    if until == 0 { return (out, 0) }
+    if until == 0 { return (out, usual(bloodscreen.settings.awake_choice()).to_i64()) }
     if until == ALWAYS { return (out, ALWAYS.to_i64()) }
     let date = bloodscreen.ui.Ui.date_at(bloodscreen.ui.Ui.class(c"NSDate"), until.to_f64())
     let time = bloodscreen.ui.words(bloodscreen.ui.Ui.short_time(bloodscreen.ui.Ui.class(c"NSDateFormatter"), date, 0, 1))
@@ -272,14 +277,36 @@ pub fn choices(panel: bloodscreen.ui.Obj) -> (Vec<(str, i64)>, i64) needs { bloo
     (out, ENDS)
 }
 
+/// The duration the switch uses: the last one picked, if the menu still has it.
+pub fn usual(saved: u64) -> u64 { if saved == 1 || saved == 4 { saved } else { ALWAYS } }
+
+/// Picking a duration also turns it on.
 @c_fn("bloodscreen_awake_picked")
 pub fn awake_picked(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, item: bloodscreen.ui.Obj) {
     provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
         let tag = bloodscreen.ui.Ui.tag(item)
         // The time it ends is there to be read.
-        if tag != ENDS { choose(this, std.num.max(tag, 0).to_u64()) }
+        if tag != ENDS {
+            let choice = usual(std.num.max(tag, 0).to_u64())
+            bloodscreen.settings.keep_awake_choice(choice)
+            choose(this, choice)
+        }
         bloodscreen.menubar.refresh_open(this)
     }
+}
+
+@c_fn("bloodscreen_awake_switched")
+pub fn awake_switched(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        choose(this, if bloodscreen.ui.Ui.state(sender) == 1 { usual(bloodscreen.settings.awake_choice()) } else { 0 })
+        // The panel is drawn anew only once the switch has slid over.
+        bloodscreen.ui.Ui.later(this, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeShow:"), sender, 0.3)
+    }
+}
+
+@c_fn("bloodscreen_awake_show")
+pub fn awake_show(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { bloodscreen.menubar.refresh_open(this) }
 }
 
 @c_fn("bloodscreen_awake_tick")

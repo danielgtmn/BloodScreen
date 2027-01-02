@@ -9,8 +9,9 @@ pub const PAD: f64 = 16.0
 priv const STAGE_HEIGHT: f64 = 150.0
 priv const TALL_STAGE: f64 = 190.0
 priv const ROW: f64 = 30.0
-/// The row for staying awake, and below it the links.
-priv const FOOTER: f64 = 80.0
+/// The card for staying awake, and below it the links.
+priv const FOOTER: f64 = 112.0
+priv const CARD: f64 = 52.0
 priv const LIST: f64 = 460.0
 priv const BAR: f64 = 42.0
 priv const DETAILS: f64 = 32.0
@@ -425,19 +426,64 @@ priv fn add_link(view: bloodscreen.ui.Obj, title: str, target: bloodscreen.ui.Ob
     link
 }
 
+/// Makes a menu as wide as the title it shows; by itself it takes the width of its longest one.
+priv fn fit_to_title(popup: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
+    let size = bloodscreen.ui.Ui.text_size(bloodscreen.ui.Ui.title_of_choice(popup))
+    let f = bloodscreen.ui.Ui.frame(popup)
+    bloodscreen.ui.Ui.set_frame(popup, bloodscreen.stage.Rect { w: std.num.min(size.x + 32.0, f.w), ..f })
+}
+
+/// Staying awake concerns the Mac and no display, so it has a card of its own with a switch.
 priv fn add_awake(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, width: f64) needs { bloodscreen.ui.Ui } {
-    let _ = add_label(view, "Keep awake", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.0), bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: PAD, y: 47.0, w: 84.0, h: 18.0 })
-    let popup = bloodscreen.ui.Ui.init_popup(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPopUpButton")), bloodscreen.stage.Rect { x: PAD + 84.0, y: 43.0, w: width - 2.0 * PAD - 84.0, h: 26.0 }, false)
+    let colors = bloodscreen.ui.Ui.class(c"NSColor")
+    let on = bloodscreen.awake.is_on(panel)
+    let y: f64 = 44.0
+    let card = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: PAD - 4.0, y, w: width - 2.0 * PAD + 8.0, h: CARD })
+    bloodscreen.ui.Ui.set_box_type(card, 4)
+    bloodscreen.ui.Ui.set_border_width(card, 0.0)
+    bloodscreen.ui.Ui.set_corner_radius(card, 10.0)
+    bloodscreen.ui.Ui.set_fill_color(card, bloodscreen.ui.Ui.faded(bloodscreen.ui.Ui.label_color(colors), 0.07))
+    bloodscreen.ui.Ui.add_subview(view, card)
+    bloodscreen.ui.Ui.release(card)
+
+    let cup = bloodscreen.ui.text(if on { "cup.and.saucer.fill" } else { "cup.and.saucer" })
+    let nothing = bloodscreen.ui.text("")
+    if bloodscreen.ui.Ui.symbol(bloodscreen.ui.Ui.class(c"NSImage"), cup, nothing) is .Some(image) {
+        let icon = bloodscreen.ui.Ui.image_view(bloodscreen.ui.Ui.class(c"NSImageView"), image)
+        bloodscreen.ui.Ui.set_tint(icon, if on { bloodscreen.ui.Ui.rgb(colors, 0.937, 0.267, 0.345, 1.0) } else { bloodscreen.ui.Ui.secondary_color(colors) })
+        bloodscreen.ui.Ui.set_frame(icon, bloodscreen.stage.Rect { x: PAD + 6.0, y: y + 14.0, w: 24.0, h: 24.0 })
+        bloodscreen.ui.Ui.add_subview(view, icon)
+    }
+    bloodscreen.ui.Ui.release(cup)
+    bloodscreen.ui.Ui.release(nothing)
+    let left = PAD + 40.0
+    let _ = add_label(view, "Keep Mac awake", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.3), bloodscreen.ui.Ui.label_color(colors), bloodscreen.stage.Rect { x: left, y: y + 26.0, w: 150.0, h: 18.0 })
+
+    let name = bloodscreen.ui.text("Keep Mac awake")
+    let popup = bloodscreen.ui.Ui.init_popup(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPopUpButton")), bloodscreen.stage.Rect { x: left - 6.0, y: y + 6.0, w: 160.0, h: 20.0 }, false)
+    bloodscreen.ui.Ui.set_bordered(popup, false)
+    bloodscreen.ui.Ui.set_control_size(popup, 1)
+    bloodscreen.ui.Ui.set_font(popup, bloodscreen.ui.Ui.digits(bloodscreen.ui.Ui.class(c"NSFont"), 11.0, 0.0))
     let menu = bloodscreen.ui.Ui.menu(popup)
     let (all, now) = bloodscreen.awake.choices(panel)
     for (title, tag) in all { add_item(menu, panel, title, tag, bloodscreen.ui.Ui.sel(c"bloodscreenAwake:")) }
     let _ = bloodscreen.ui.Ui.select_tag(popup, now)
-    let name = bloodscreen.ui.text("Keep awake")
+    fit_to_title(popup)
     bloodscreen.ui.Ui.set_tag(popup, pack_tag(0, AWAKE_TAG))
-    bloodscreen.ui.Ui.set_accessibility_label(popup, name)
-    bloodscreen.ui.Ui.release(name)
+    let long = bloodscreen.ui.text("How long to keep the Mac awake")
+    bloodscreen.ui.Ui.set_accessibility_label(popup, long)
+    bloodscreen.ui.Ui.release(long)
     bloodscreen.ui.Ui.add_subview(view, popup)
     bloodscreen.ui.Ui.release(popup)
+
+    let toggle = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSSwitch")), bloodscreen.stage.Rect { x: width - PAD - 60.0, y: y + 14.0, w: 54.0, h: 24.0 })
+    bloodscreen.ui.Ui.set_state(toggle, if on { 1 } else { 0 })
+    bloodscreen.ui.Ui.set_target(toggle, panel)
+    bloodscreen.ui.Ui.set_action(toggle, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeSwitch:"))
+    bloodscreen.ui.Ui.set_accessibility_label(toggle, name)
+    bloodscreen.ui.Ui.release(name)
+    bloodscreen.ui.Ui.add_subview(view, toggle)
+    bloodscreen.ui.Ui.release(toggle)
 }
 
 /// The icon is filled while the Mac is kept awake.

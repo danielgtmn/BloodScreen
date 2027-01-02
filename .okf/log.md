@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2027-01-02
+* **Update**: Keeping the Mac awake has a card and a switch — [architecture/keep-awake](/architecture/keep-awake.md).
 * **Creation**: Keeping the Mac awake, with the lid closed too — [architecture/keep-awake](/architecture/keep-awake.md).
 * **Update**: Dimming is saved for each display and comes back — [architecture/dimming-and-extra-brightness](/architecture/dimming-and-extra-brightness.md).
 

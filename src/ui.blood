@@ -93,6 +93,8 @@ pub extern service Ui {
     @objc("setContentTintColor:") fn set_tint(button: Obj, color: Obj)
     @objc("initWithFrame:pullsDown:") fn init_popup(popup: Obj, move frame: bloodscreen.stage.Rect, pulls: bool) -> Obj
     @objc("menu") fn menu(popup: Obj) -> Obj
+    @objc("attributedTitle") fn title_of_choice(popup: Obj) -> Obj
+    @objc("size") fn text_size(text: Obj) -> Point
     @objc("selectItemWithTag:") fn select_tag(popup: Obj, tag: i64) -> bool
     @objc("initWithTitle:action:keyEquivalent:") fn init_item(item: Obj, title: Obj, action: Option<Sel>, key: Obj) -> Obj
     @objc("addItem:") fn add_item(menu: Obj, item: Obj)
