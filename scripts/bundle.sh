@@ -13,7 +13,7 @@ version=${BLOODSCREEN_VERSION:-$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.b
 feed=${BLOODSCREEN_FEED:-}
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 rm -rf "$app/Contents/Frameworks" "$app/Contents/Resources/Sparkle-LICENSE.txt"
-cp assets/AppIcon.icns assets/MenuIcon.svg assets/MenuIconAwake.svg "$app/Contents/Resources/"
+cp assets/AppIcon.icns assets/MenuIcon.svg assets/MenuIconAwake.svg assets/Assets.car "$app/Contents/Resources/"
 blood build bloodscreen.main -o "$app/Contents/MacOS/BloodScreen"
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -23,6 +23,7 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleName</key><string>BloodScreen</string>
 <key>CFBundleExecutable</key><string>BloodScreen</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
+<key>NSAccentColorName</key><string>AccentColor</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>

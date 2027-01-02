@@ -1,7 +1,7 @@
 /// BloodScreen: open-source display control for macOS 15+ on Apple Silicon.
 Package {
     name: "bloodscreen"
-    version: "1.2.1"
+    version: "1.2.2"
     src: "src"
     entry: "bloodscreen.main"
     toolchain: "0.0.30"
@@ -162,6 +162,12 @@ Package {
             "imageNamed:",
             "setTemplate:",
             "imageWithSystemSymbolName:accessibilityDescription:",
+            "firstResponder",
+            "frameForAlignmentRect:",
+            "setSegmentDistribution:",
+            "controlAccentColor",
+            "configurationWithPointSize:weight:",
+            "imageWithSymbolConfiguration:",
             "setBehavior:",
             "setContentViewController:",
             "contentViewController",

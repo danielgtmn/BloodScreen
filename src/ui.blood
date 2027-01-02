@@ -52,6 +52,8 @@ pub extern service Ui {
     @objc("setTemplate:") fn set_template(image: Obj, on: bool)
     @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(cls: Obj, name: Obj, label: Obj) -> Option<Obj>
 
+    @objc("configurationWithPointSize:weight:") fn symbol_size(cls: Obj, points: f64, weight: f64) -> Obj
+    @objc("imageWithSymbolConfiguration:") fn sized_symbol(image: Obj, size: Obj) -> Option<Obj>
     @objc("setBehavior:") fn set_behavior(popover: Obj, behavior: i64)
     @objc("setContentViewController:") fn set_controller(popover: Obj, controller: Obj)
     @objc("contentViewController") fn controller(popover: Obj) -> Option<Obj>
@@ -102,6 +104,7 @@ pub extern service Ui {
     @objc("sectionHeaderWithTitle:") fn section(cls: Obj, title: Obj) -> Obj
 
     @objc("colorWithSRGBRed:green:blue:alpha:") fn rgb(cls: Obj, r: f64, g: f64, b: f64, a: f64) -> Obj
+    @objc("controlAccentColor") fn accent_color(cls: Obj) -> Obj
     @objc("labelColor") fn label_color(cls: Obj) -> Obj
     @objc("secondaryLabelColor") fn secondary_color(cls: Obj) -> Obj
     @objc("tertiaryLabelColor") fn tertiary_color(cls: Obj) -> Obj
@@ -140,6 +143,9 @@ pub extern service Ui {
     @objc("setAppearance:") fn set_appearance(app: Obj, look: Obj)
     @objc("setDelegate:") fn set_delegate(app: Obj, delegate: Obj)
     @objc("window") fn window(view: Obj) -> Option<Obj>
+    @objc("firstResponder") fn focused(window: Obj) -> Option<Obj>
+    @objc("frameForAlignmentRect:") fn outer_frame(view: Obj, move shape: bloodscreen.stage.Rect) -> bloodscreen.stage.Rect
+    @objc("setSegmentDistribution:") fn set_distribution(tabs: Obj, kind: i64)
     @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
     @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(w: Obj, move frame: bloodscreen.stage.Rect, style: u64, backing: u64, later: bool) -> Obj
     @objc("setReleasedWhenClosed:") fn set_released_when_closed(w: Obj, on: bool)

@@ -1,5 +1,14 @@
 # Changes
 
+## 1.2.2
+
+- Sliders, switches and buttons are red like the rest of the app. If you picked an accent color in System Settings, they use that
+- The tour explains keeping the Mac awake
+- The cup beside it is sharper
+- The panel keeps its size when you pick another display
+- Even margins in the settings, and a tour that stays on the display you clicked
+- VoiceOver names the display with every control in the list, and the buttons by their words
+
 ## 1.2.1
 
 - Keeping the Mac awake has a card of its own with a switch, apart from the displays. It remembers how long you last chose

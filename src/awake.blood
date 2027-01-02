@@ -217,14 +217,14 @@ pub fn tend(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodsc
         stop(panel)
         match why {
             .Time => {}
-            .Battery => bloodscreen.menubar.inform(c"Keep awake was turned off because the battery is low.")
-            .Heat => bloodscreen.menubar.inform(c"Keep awake was turned off because the Mac got too hot.")
+            .Battery => bloodscreen.menubar.inform(c"Keep Mac awake was turned off because the battery is low.")
+            .Heat => bloodscreen.menubar.inform(c"Keep Mac awake was turned off because the Mac got too hot.")
         }
         return
     }
     if bloodscreen.ui.number(panel, c"awake_hold") == 0 {
         let kind = bloodscreen.native.Cf.string(0, c"PreventUserIdleSystemSleep", bloodscreen.native.UTF8)
-        let reason = bloodscreen.native.Cf.string(0, c"Keep awake is on in BloodScreen", bloodscreen.native.UTF8)
+        let reason = bloodscreen.native.Cf.string(0, c"Keep Mac awake is on in BloodScreen", bloodscreen.native.UTF8)
         let id: u32 = 0
         let held = Power.hold(kind, 255, reason, mut id)
         bloodscreen.native.Cf.release(reason)
@@ -305,8 +305,15 @@ pub fn awake_switched(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender
 }
 
 @c_fn("bloodscreen_awake_show")
-pub fn awake_show(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, _sender: bloodscreen.ui.Obj) {
-    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { bloodscreen.menubar.refresh_open(this) }
+pub fn awake_show(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, sender: bloodscreen.ui.Obj) {
+    provide { bloodscreen.ui.Ui, Power, bloodscreen.native.Io, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, std.Unsafe, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
+        // Not under a drag, which would lose the display it is on.
+        if bloodscreen.ui.Ui.mouse_buttons(bloodscreen.ui.Ui.class(c"NSEvent")) != 0 {
+            bloodscreen.ui.Ui.later(this, bloodscreen.ui.Ui.sel(c"bloodscreenAwakeShow:"), sender, 0.2)
+        } else {
+            bloodscreen.menubar.refresh_open(this)
+        }
+    }
 }
 
 @c_fn("bloodscreen_awake_tick")

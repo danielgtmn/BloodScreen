@@ -2,7 +2,7 @@
 namespace bloodscreen.tour
 
 @derive(Copy, Eq, Show)
-pub enum Step { Brightness, Pick, Levels, Resolution, Layouts, Keys, Settings }
+pub enum Step { Brightness, Pick, Levels, Resolution, Layouts, Awake, Keys, Settings }
 
 pub extern service Callbacks {
     @c_symbol("bloodscreen_tour_start") fn start() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
@@ -19,6 +19,7 @@ pub fn steps(list: bool, displays: u64, monitors: u64) -> Vec<Step> {
     if monitors > 0 { out.push(.Levels) }
     out.push(.Resolution)
     out.push(.Layouts)
+    out.push(.Awake)
     out.push(.Keys)
     out.push(.Settings)
     out
@@ -32,6 +33,7 @@ pub fn words(s: Step, list: bool) -> str {
         .Levels => "Contrast and volume, and dimming below the monitor's minimum."
         .Resolution => "Change the resolution or get sharper text. It goes back unless you keep it."
         .Layouts => "There are two layouts."
+        .Awake => "Stops your Mac from going to sleep, for as long as you choose."
         .Keys => if list { "Press Tab and then an arrow key to change a display." } else { "Press an arrow key to change the selected display." }
         .Settings => "Settings has the layouts, this tour, and all keys with your own shortcuts."
     }

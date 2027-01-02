@@ -165,6 +165,12 @@ priv fn add_choice(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: s
     line(view, note, font(12.0, 0.0), quiet(), PAD + 20.0, y + 3.0, 16.0)
 }
 
+/// Puts the drawn shape of a button at `shape`. Before macOS 26 its frame is larger than that.
+pub fn place_button(button: bloodscreen.ui.Obj, shape: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui } {
+    let outer = bloodscreen.ui.Ui.outer_frame(button, shape)
+    bloodscreen.ui.Ui.set_frame(button, outer)
+}
+
 priv fn add_button(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: str, action: bloodscreen.ui.Sel, x: f64, main: bool) needs { bloodscreen.ui.Ui } {
     let t = bloodscreen.ui.text(title)
     let button = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, action)
@@ -174,7 +180,7 @@ priv fn add_button(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, title: s
         bloodscreen.ui.Ui.set_key(button, enter)
         bloodscreen.ui.Ui.release(enter)
     }
-    bloodscreen.ui.Ui.set_frame(button, bloodscreen.stage.Rect { x, y: 20.0, w: if title.len() < 6 { 86.0 } else { 132.0 }, h: 32.0 })
+    place_button(button, bloodscreen.stage.Rect { x, y: 20.0, w: if title.len() < 6 { 86.0 } else { 132.0 }, h: 32.0 })
     bloodscreen.ui.Ui.add_subview(view, button)
 }
 
@@ -189,7 +195,7 @@ priv fn add_updates(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, y: f64)
     let b = bloodscreen.ui.text("Check now")
     let now = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), b, panel, bloodscreen.ui.Ui.sel(c"bloodscreenCheck:"))
     bloodscreen.ui.Ui.release(b)
-    bloodscreen.ui.Ui.set_frame(now, bloodscreen.stage.Rect { x: WIDTH - PAD - 102.0, y: y + 8.0, w: 108.0, h: 32.0 })
+    place_button(now, bloodscreen.stage.Rect { x: WIDTH - PAD - 108.0, y: y + 8.0, w: 108.0, h: 32.0 })
     bloodscreen.ui.Ui.add_subview(view, now)
 }
 
@@ -229,6 +235,7 @@ priv fn add_tabs(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, height: f6
     let tabs = bloodscreen.ui.Ui.segments(bloodscreen.ui.Ui.class(c"NSSegmentedControl"), names, 0, panel, bloodscreen.ui.Ui.sel(c"bloodscreenPage:"))
     bloodscreen.ui.Ui.release(names)
     bloodscreen.ui.Ui.pick_segment(tabs, chosen)
+    bloodscreen.ui.Ui.set_distribution(tabs, 2)
     bloodscreen.ui.Ui.set_frame(tabs, bloodscreen.stage.Rect { x: WIDTH / 2.0 - 90.0, y: height - 44.0, w: 180.0, h: 26.0 })
     bloodscreen.ui.Ui.add_subview(view, tabs)
 }
@@ -240,8 +247,8 @@ priv fn keys_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui.Ob
         line(view, "Your keys", font(20.0, 0.3), strong(), PAD, height - 46.0, 26.0)
         line(view, "Change displays without opening the panel.", font(13.0, 0.0), quiet(), PAD, height - 68.0, 18.0)
         bloodscreen.keypage.fill(view, panel, height - 76.0)
-        add_button(view, panel, "Take the tour", bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), WIDTH - PAD - 126.0, true)
-        add_button(view, panel, "Skip", bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), WIDTH - PAD - 126.0 - 92.0, false)
+        add_button(view, panel, "Take the tour", bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), WIDTH - PAD - 132.0, true)
+        add_button(view, panel, "Skip", bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), WIDTH - PAD - 132.0 - 8.0 - 86.0, false)
     } else {
         add_tabs(view, panel, height, 1)
         bloodscreen.keypage.fill(view, panel, height - 58.0)
@@ -251,8 +258,8 @@ priv fn keys_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui.Ob
 }
 
 priv fn add_footer(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui } {
-    add_button(view, panel, "Show controls", bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), WIDTH - PAD - 126.0, true)
-    add_button(view, panel, "Take the tour", bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), PAD - 6.0, false)
+    add_button(view, panel, "Show controls", bloodscreen.ui.Ui.sel(c"bloodscreenControls:"), WIDTH - PAD - 132.0, true)
+    add_button(view, panel, "Take the tour", bloodscreen.ui.Ui.sel(c"bloodscreenTour:"), PAD, false)
 }
 
 priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.keys.Tap, bloodscreen.shortcuts.Hot } {
@@ -261,7 +268,7 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     let updates = !welcome && bloodscreen.updates.present(panel)
     let lid = !welcome && bloodscreen.awake.has_lid(panel)
     let head: f64 = if welcome { WELCOME_HEAD } else { 58.0 }
-    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 64.0 + (if updates { LINE } else { 0.0 }) + (if welcome { 0.0 } else { LINE }) + (if lid { LINE } else { 0.0 })
+    let height = head + 30.0 + shown.len().to_f64() * LINE + 46.0 + 2.0 * LINE + 52.0 + 72.0 + (if updates { LINE } else { 0.0 }) + (if welcome { 0.0 } else { LINE - 8.0 }) + (if lid { LINE } else { 0.0 })
     let view = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSView")), bloodscreen.stage.Rect { x: 0.0, y: 0.0, w: WIDTH, h: height })
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let y = height - head
@@ -301,7 +308,8 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     bloodscreen.ui.Ui.set_frame(login, bloodscreen.stage.Rect { x: PAD, y: y + 10.0, w: WIDTH - 2.0 * PAD, h: 20.0 })
     bloodscreen.ui.Ui.add_subview(view, login)
     if !welcome {
-        y = y - LINE
+        // "Open at login" has no line about it below.
+        y = y - LINE + 8.0
         add_option(view, panel, "Remember dimming for each display", "Comes back after reconnecting a display or restarting the app.", bloodscreen.ui.Ui.sel(c"bloodscreenRedim:"), redims(), y)
     }
     if lid {
@@ -314,7 +322,7 @@ priv fn general_view(panel: bloodscreen.ui.Obj, welcome: bool) -> bloodscreen.ui
     }
 
     if welcome {
-        add_button(view, panel, "Continue", bloodscreen.ui.Ui.sel(c"bloodscreenWelcomeNext:"), WIDTH - PAD - 126.0, true)
+        add_button(view, panel, "Continue", bloodscreen.ui.Ui.sel(c"bloodscreenWelcomeNext:"), WIDTH - PAD - 132.0, true)
     } else {
         add_tabs(view, panel, height, 0)
         add_footer(view, panel)
