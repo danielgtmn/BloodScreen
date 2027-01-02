@@ -13,7 +13,7 @@ version=${BLOODSCREEN_VERSION:-$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.b
 feed=${BLOODSCREEN_FEED:-}
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 rm -rf "$app/Contents/Frameworks" "$app/Contents/Resources/Sparkle-LICENSE.txt"
-cp assets/AppIcon.icns assets/MenuIcon.svg "$app/Contents/Resources/"
+cp assets/AppIcon.icns assets/MenuIcon.svg assets/MenuIconAwake.svg "$app/Contents/Resources/"
 blood build bloodscreen.main -o "$app/Contents/MacOS/BloodScreen"
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>

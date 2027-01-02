@@ -261,6 +261,19 @@ pub extern service Ui {
     @objc("URLWithString:") fn url(cls: Obj, text: Obj) -> Obj
     @objc("openURL:") fn open_url(workspace: Obj, url: Obj) -> bool
 
+    @objc("executableURL") fn program(bundle: Obj) -> Obj
+    @objc("setExecutableURL:") fn set_program(task: Obj, url: Obj)
+    @objc("setArguments:") fn set_words(task: Obj, words: Obj)
+    @objc("launchAndReturnError:") fn launch(task: Obj, error: u64) -> bool
+    @objc("isRunning") fn is_running(task: Obj) -> bool
+    @objc("processIdentifier") fn process_id(task: Obj) -> i32
+    @objc("processInfo") fn process_info(cls: Obj) -> Obj
+    @objc("thermalState") fn heat(info: Obj) -> i64
+    @objc("date") fn date(cls: Obj) -> Obj
+    @objc("dateWithTimeIntervalSince1970:") fn date_at(cls: Obj, seconds: f64) -> Obj
+    @objc("timeIntervalSince1970") fn seconds(date: Obj) -> f64
+    @objc("localizedStringFromDate:dateStyle:timeStyle:") fn short_time(cls: Obj, date: Obj, day: u64, time: u64) -> Obj
+
     @objc("mainBundle") fn main_bundle(cls: Obj) -> Obj
     @objc("objectForInfoDictionaryKey:") fn info_of(bundle: Obj, key: Obj) -> Option<Obj>
     @objc("initWithStartingUpdater:updaterDelegate:userDriverDelegate:") fn init_updater(u: Obj, now: bool, delegate: u64, driver: u64) -> Obj

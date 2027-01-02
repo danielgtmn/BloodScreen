@@ -1,0 +1,23 @@
+namespace bloodscreen.awake
+
+priv const MAINS: Supply = Supply { battery: false, percent: 5 }
+
+test "it ends on time, and without a time never by itself" {
+    assert end_of(4, 1000000) == 1014400
+    assert must_end(1014400, 1014399, MAINS, 0, true) is .None
+    assert must_end(1014400, 1014400, MAINS, 0, true) == .Some(.Time)
+    assert end_of(ALWAYS, 1000000) == ALWAYS
+    assert must_end(ALWAYS, 1900000000, MAINS, 0, true) is .None
+}
+
+test "a low battery ends it, but not while charging" {
+    assert must_end(ALWAYS, 0, Supply { battery: true, percent: 11 }, 0, false) is .None
+    assert must_end(ALWAYS, 0, Supply { battery: true, percent: 10 }, 0, false) == .Some(.Battery)
+    assert must_end(ALWAYS, 0, MAINS, 0, false) is .None
+}
+
+test "heat ends it only where the lid may be closed" {
+    assert must_end(ALWAYS, 0, MAINS, 2, true) == .Some(.Heat)
+    assert must_end(ALWAYS, 0, MAINS, 1, true) is .None
+    assert must_end(ALWAYS, 0, MAINS, 3, false) is .None
+}

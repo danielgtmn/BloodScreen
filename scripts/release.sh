@@ -34,7 +34,8 @@ fi
 rm -f "$out/BloodScreen-$version.zip"
 ditto -c -k --keepParent build/BloodScreen.app "$out/BloodScreen-$version.zip"
 sparkle=$(scripts/sparkle.sh)
-set -- --embed-release-notes --download-url-prefix "$BLOODSCREEN_DOWNLOADS" -o "$out/appcast.xml"
+# Only the newest version is listed: the others are not part of this release.
+set -- --maximum-versions 1 --embed-release-notes --download-url-prefix "$BLOODSCREEN_DOWNLOADS" -o "$out/appcast.xml"
 [ -z "${BLOODSCREEN_KEY_FILE:-}" ] || set -- "$@" --ed-key-file "$BLOODSCREEN_KEY_FILE"
 "$sparkle/bin/generate_appcast" "$@" "$out"
 echo "release $version is in $out"

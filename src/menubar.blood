@@ -9,7 +9,8 @@ pub const PAD: f64 = 16.0
 priv const STAGE_HEIGHT: f64 = 150.0
 priv const TALL_STAGE: f64 = 190.0
 priv const ROW: f64 = 30.0
-priv const FOOTER: f64 = 44.0
+/// The row for staying awake, and below it the links.
+priv const FOOTER: f64 = 80.0
 priv const LIST: f64 = 460.0
 priv const BAR: f64 = 42.0
 priv const DETAILS: f64 = 32.0
@@ -23,6 +24,7 @@ priv const VALUE_TAG: i32 = 1000
 pub const SCREEN_TAG: i32 = 5000
 priv const RESOLUTION_TAG: i32 = 6000
 priv const SETTINGS_TAG: i32 = 7000
+priv const AWAKE_TAG: i32 = 8000
 
 pub extern service Callbacks {
     @c_symbol("bloodscreen_screens_changed") fn screens() -> std.ffi.CFn<fn(bloodscreen.ui.Obj, bloodscreen.ui.Sel, bloodscreen.ui.Obj) -> ()>
@@ -191,10 +193,12 @@ priv fn add_section(menu: bloodscreen.ui.Obj, title: str) needs { bloodscreen.ui
     bloodscreen.ui.Ui.release(t)
 }
 
-priv fn add_choice(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, title: str, tag: i64) needs { bloodscreen.ui.Ui } {
+priv fn add_choice(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, title: str, tag: i64) needs { bloodscreen.ui.Ui } { add_item(menu, target, title, tag, bloodscreen.ui.Ui.sel(c"bloodscreenMode:")) }
+
+priv fn add_item(menu: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, title: str, tag: i64, action: bloodscreen.ui.Sel) needs { bloodscreen.ui.Ui } {
     let t = bloodscreen.ui.text(title)
     let key = bloodscreen.ui.text("")
-    let item = bloodscreen.ui.Ui.init_item(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSMenuItem")), t, .Some(bloodscreen.ui.Ui.sel(c"bloodscreenMode:")), key)
+    let item = bloodscreen.ui.Ui.init_item(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSMenuItem")), t, .Some(action), key)
     bloodscreen.ui.Ui.set_target(item, target)
     bloodscreen.ui.Ui.set_tag(item, tag)
     bloodscreen.ui.Ui.add_item(menu, item)
@@ -421,6 +425,35 @@ priv fn add_link(view: bloodscreen.ui.Obj, title: str, target: bloodscreen.ui.Ob
     link
 }
 
+priv fn add_awake(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, width: f64) needs { bloodscreen.ui.Ui } {
+    let _ = add_label(view, "Keep awake", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 13.0, 0.0), bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: PAD, y: 47.0, w: 84.0, h: 18.0 })
+    let popup = bloodscreen.ui.Ui.init_popup(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPopUpButton")), bloodscreen.stage.Rect { x: PAD + 84.0, y: 43.0, w: width - 2.0 * PAD - 84.0, h: 26.0 }, false)
+    let menu = bloodscreen.ui.Ui.menu(popup)
+    let (all, now) = bloodscreen.awake.choices(panel)
+    for (title, tag) in all { add_item(menu, panel, title, tag, bloodscreen.ui.Ui.sel(c"bloodscreenAwake:")) }
+    let _ = bloodscreen.ui.Ui.select_tag(popup, now)
+    let name = bloodscreen.ui.text("Keep awake")
+    bloodscreen.ui.Ui.set_tag(popup, pack_tag(0, AWAKE_TAG))
+    bloodscreen.ui.Ui.set_accessibility_label(popup, name)
+    bloodscreen.ui.Ui.release(name)
+    bloodscreen.ui.Ui.add_subview(view, popup)
+    bloodscreen.ui.Ui.release(popup)
+}
+
+/// The icon is filled while the Mac is kept awake.
+pub fn show_awake(panel: bloodscreen.ui.Obj, on: bool) needs { bloodscreen.ui.Ui } {
+    let .Some(b) = bloodscreen.ui.object(panel, c"button") else { return }
+    let picture = bloodscreen.ui.text(if on { "MenuIconAwake" } else { "MenuIcon" })
+    if bloodscreen.ui.Ui.image_named(bloodscreen.ui.Ui.class(c"NSImage"), picture) is .Some(image) {
+        bloodscreen.ui.Ui.set_template(image, true)
+        bloodscreen.ui.Ui.set_image(b, image)
+    }
+    bloodscreen.ui.Ui.release(picture)
+    let label = bloodscreen.ui.text(if on { "BloodScreen, keeping the Mac awake" } else { "BloodScreen" })
+    bloodscreen.ui.Ui.set_accessibility_label(b, label)
+    bloodscreen.ui.Ui.release(label)
+}
+
 /// Fills the panel for the display `wanted`, or the first one if that is gone.
 priv fn rebuild(panel: bloodscreen.ui.Obj, wanted: u32) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
     let .Some(popover) = bloodscreen.ui.object(panel, c"popover") else { return }
@@ -453,6 +486,7 @@ priv fn rebuild(panel: bloodscreen.ui.Obj, wanted: u32) needs { bloodscreen.ui.U
     }
     bloodscreen.ui.Ui.release(gear)
     bloodscreen.ui.Ui.release(nothing)
+    add_awake(view, panel, width)
     let _ = add_link(view, "Quit BloodScreen", bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication")), bloodscreen.ui.Ui.sel(c"terminate:"), width - PAD - 110.0, 110.0, 2)
     let whole = add_tour(panel, view, list, shown.len())
     // Without this the panel takes after the menu bar, which can be dark while the app is light.
@@ -940,7 +974,7 @@ pub fn toggle(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel, button: bloods
     }
 }
 
-priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot } {
+priv fn define_classes() needs { bloodscreen.awake.Callbacks, bloodscreen.ui.Ui, bloodscreen.levels.Queue, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot } {
     let panel = bloodscreen.ui.Ui.allocate_class(bloodscreen.ui.Ui.class(c"NSObject"), c"BloodScreenPanel", 0)
     bloodscreen.ui.add_number_field(panel, c"popover")
     bloodscreen.ui.add_number_field(panel, c"picked")
@@ -950,6 +984,7 @@ priv fn define_classes() needs { bloodscreen.ui.Ui, bloodscreen.levels.Queue, Ca
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"bloodscreenMode:"), Callbacks.mode(), c"v@:@")
     bloodscreen.settings.add_methods(panel)
     bloodscreen.levels.add_methods(panel)
+    bloodscreen.awake.add_methods(panel)
     bloodscreen.veil.add_methods(panel)
     bloodscreen.veil.define_class()
     let _ = bloodscreen.ui.Ui.on_event(panel, bloodscreen.ui.Ui.sel(c"applicationDidChangeScreenParameters:"), Callbacks.screens(), c"v@:@")
@@ -996,7 +1031,7 @@ pub struct Launch {
 }
 
 /// Shows the icon and runs until the user quits.
-pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot } {
+pub fn start(how: Launch) needs { bloodscreen.awake.Callbacks, bloodscreen.awake.Power, bloodscreen.native.Io, bloodscreen.pour.Clock, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.levels.Queue, bloodscreen.veil.Metal, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls, bloodscreen.ui.Ui, Callbacks, bloodscreen.settings.Callbacks, bloodscreen.pour.Callbacks, bloodscreen.tour.Callbacks, bloodscreen.confirm.Callbacks, bloodscreen.veil.Callbacks, bloodscreen.keys.Tap, bloodscreen.sharp.Callbacks, bloodscreen.shortcuts.Callbacks, bloodscreen.shortcuts.Hot } {
     let app = bloodscreen.ui.Ui.shared_application(bloodscreen.ui.Ui.class(c"NSApplication"))
     let _ = bloodscreen.ui.Ui.set_activation_policy(app, 1)
     define_classes()
@@ -1036,6 +1071,7 @@ pub fn start(how: Launch) needs { bloodscreen.pour.Clock, bloodscreen.native.Cf,
     bloodscreen.levels.start(panel)
     bloodscreen.veil.start(panel)
     bloodscreen.sharp.start(panel)
+    bloodscreen.awake.start(panel)
     if how.samples == 0 {
         bloodscreen.sharp.tend(panel)
         bloodscreen.veil.redim(panel)

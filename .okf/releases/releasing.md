@@ -38,9 +38,9 @@ Started by hand, the workflow does everything but publish and keeps the result f
 
 They are in the repository's `release` environment, which only `main` and version tags can use. The Developer ID certificate runs out on 2028-01-31. The key that signs updates can't be replaced, see [updates](/releases/updates.md).
 
-# Not yet seen
+# The list of versions
 
-Version 1.0.0 was published before `appcast.xml` moved from `main` to the release. Watch the last two steps when the next version goes out.
+`appcast.xml` lists the newest version only, since 1.2.0. In 1.1.0 it also listed 1.0.0, with a link to a file that release does not have.
 
 [^release-yml]: .github/workflows/release.yml
 [^release-sh]: scripts/release.sh

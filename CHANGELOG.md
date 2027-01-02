@@ -1,5 +1,10 @@
 # Changes
 
+## 1.2.0
+
+- Keep awake: stops the Mac from going to sleep for 1 hour, 4 hours or until you turn it off. The icon in the menu bar is filled while it is on
+- It can include a closed lid, also without a charger or monitor. Turn that on in the settings. It ends at 10% battery or when the Mac gets hot
+
 ## 1.1.0
 
 - Dimming is remembered for each display and comes back when you reconnect it or start the app again. You can turn this off in the settings

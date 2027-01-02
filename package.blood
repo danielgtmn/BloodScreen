@@ -1,7 +1,7 @@
 /// BloodScreen: open-source display control for macOS 15+ on Apple Silicon.
 Package {
     name: "bloodscreen"
-    version: "1.1.0"
+    version: "1.2.0"
     src: "src"
     entry: "bloodscreen.main"
     toolchain: "0.0.30"
@@ -367,6 +367,36 @@ Package {
             "setAccessibilityRole:",
             "MTLCreateSystemDefaultDevice",
             "bloodscreen_veil_tick",
+            "IOPMAssertionCreateWithName",
+            "IOPMAssertionRelease",
+            "IOServiceOpen",
+            "IOServiceClose",
+            "IOConnectCallScalarMethod",
+            "task_self_trap",
+            "IOPSCopyPowerSourcesInfo",
+            "IOPSGetProvidingPowerSourceType",
+            "IOPSCopyPowerSourcesList",
+            "IOPSGetPowerSourceDescription",
+            "CFNumberGetValue",
+            "getppid",
+            "signal",
+            "kill",
+            "bloodscreen_awake_picked",
+            "bloodscreen_awake_tick",
+            "bloodscreen_awake_quit",
+            "bloodscreen_lid_changed",
+            "executableURL",
+            "setExecutableURL:",
+            "setArguments:",
+            "launchAndReturnError:",
+            "isRunning",
+            "processIdentifier",
+            "processInfo",
+            "thermalState",
+            "date",
+            "dateWithTimeIntervalSince1970:",
+            "timeIntervalSince1970",
+            "localizedStringFromDate:dateStyle:timeStyle:",
         ]
         macos: Link { frameworks: ["AppKit", "CoreFoundation", "CoreGraphics", "IOKit", "QuartzCore", "ServiceManagement", "Metal", "CoreAudio", "Carbon", "ApplicationServices", "QuartzCore"] }
     }
