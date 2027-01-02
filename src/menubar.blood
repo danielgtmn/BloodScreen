@@ -230,7 +230,7 @@ priv fn add_standard(popup: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: 
     }
 }
 
-priv fn add_resolution(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, all: Vec<bloodscreen.display.Mode>, current: Option<bloodscreen.display.Mode>, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui } {
+priv fn add_resolution(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id: u32, who: str, all: Vec<bloodscreen.display.Mode>, current: Option<bloodscreen.display.Mode>, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui } {
     let popup = bloodscreen.ui.Ui.init_popup(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSPopUpButton")), frame, false)
     if frame.w < 210.0 {
         bloodscreen.ui.Ui.set_bordered(popup, false)
@@ -251,7 +251,7 @@ priv fn add_resolution(view: bloodscreen.ui.Obj, target: bloodscreen.ui.Obj, id:
     } else {
         add_standard(popup, target, id, all, current)
     }
-    let name = bloodscreen.ui.text("Resolution")
+    let name = bloodscreen.ui.text("Resolution, $who")
     bloodscreen.ui.Ui.set_tag(popup, pack_tag(id, RESOLUTION_TAG))
     bloodscreen.ui.Ui.set_accessibility_label(popup, name)
     bloodscreen.ui.Ui.release(name)
@@ -300,13 +300,13 @@ priv fn ground(width: f64, height: f64) -> bloodscreen.ui.Obj needs { bloodscree
 
 priv fn add_display_resolution(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, samples: u64, s: bloodscreen.desk.Shown, frame: bloodscreen.stage.Rect) needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg } {
     if samples == 0 {
-        add_resolution(view, panel, s.id, bloodscreen.display.modes(s.id), bloodscreen.display.current(s.id), frame)
+        add_resolution(view, panel, s.id, s.name, bloodscreen.display.modes(s.id), bloodscreen.display.current(s.id), frame)
         return
     }
     for d in bloodscreen.demo.displays(samples) {
         if d.id == s.id {
             let only = bloodscreen.demo.mode(d)
-            add_resolution(view, panel, s.id, [only], .Some(only), frame)
+            add_resolution(view, panel, s.id, s.name, [only], .Some(only), frame)
         }
     }
 }
@@ -353,7 +353,7 @@ priv fn desk_view(panel: bloodscreen.ui.Obj, samples: u64, shown: Vec<bloodscree
 }
 
 /// A small slider behind a symbol, for the settings that matter less often.
-priv fn add_small_level(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, id: u32, r: bloodscreen.desk.Reading, x: f64, y: f64) needs { bloodscreen.ui.Ui } {
+priv fn add_small_level(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, id: u32, who: str, r: bloodscreen.desk.Reading, x: f64, y: f64) needs { bloodscreen.ui.Ui } {
     let name = bloodscreen.ui.text(control_name(r.control))
     let symbol = bloodscreen.ui.text(match r.control {
         .Volume => "speaker.wave.2.fill"
@@ -373,7 +373,9 @@ priv fn add_small_level(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, id:
     bloodscreen.ui.Ui.set_frame(slider, bloodscreen.stage.Rect { x: x + 20.0, y: y + 4.0, w: 50.0, h: 20.0 })
     bloodscreen.ui.Ui.set_continuous(slider, true)
     bloodscreen.ui.Ui.set_tag(slider, pack_tag(id, bloodscreen.ddc.code(r.control).to_i32()))
-    bloodscreen.ui.Ui.set_accessibility_label(slider, name)
+    let full = bloodscreen.ui.text("${control_name(r.control)}, $who")
+    bloodscreen.ui.Ui.set_accessibility_label(slider, full)
+    bloodscreen.ui.Ui.release(full)
     bloodscreen.ui.Ui.set_hint(slider, name)
     bloodscreen.ui.Ui.add_subview(view, slider)
     bloodscreen.ui.Ui.release(symbol)
@@ -390,13 +392,17 @@ priv fn list_view(panel: bloodscreen.ui.Obj, samples: u64, shown: Vec<bloodscree
         add_screen(view, panel, s, bloodscreen.stage.Rect { x: PAD - 2.0, y, w: LIST - 2.0 * PAD + 4.0, h: BAR }, false, true)
         y = y - DETAILS
         add_display_resolution(view, panel, samples, s, bloodscreen.stage.Rect { x: PAD - 4.0, y: y + 2.0, w: 202.0, h: 24.0 })
+        if s.levels.is_empty() {
+            let note = add_label(view, "Brightness can't be changed", bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), 12.0, 0.0), bloodscreen.ui.Ui.secondary_color(bloodscreen.ui.Ui.class(c"NSColor")), bloodscreen.stage.Rect { x: LIST - PAD - 200.0, y: y + 6.0, w: 200.0, h: 16.0 })
+            bloodscreen.ui.Ui.set_alignment(note, 2)
+        }
         // From the right, so a display without volume leaves no hole at the edge.
         let x = LIST - PAD - 72.0
         let n = s.levels.len()
         for i in 0..n {
             let r = s.levels[n - 1 - i]
             if r.control != .Brightness {
-                add_small_level(view, panel, s.id, r, x, y)
+                add_small_level(view, panel, s.id, s.name, r, x, y)
                 x = x - 76.0
             }
         }
@@ -416,6 +422,8 @@ priv fn empty_view() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
 priv fn add_link(view: bloodscreen.ui.Obj, title: str, target: bloodscreen.ui.Obj, action: bloodscreen.ui.Sel, x: f64, w: f64, align: i64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } {
     let t = bloodscreen.ui.text(title)
     let link = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, target, action)
+    // Said outright, as a button with a symbol is otherwise called after that.
+    bloodscreen.ui.Ui.set_accessibility_label(link, t)
     bloodscreen.ui.Ui.release(t)
     bloodscreen.ui.Ui.set_bordered(link, false)
     bloodscreen.ui.Ui.set_alignment(link, align)
@@ -613,6 +621,7 @@ priv fn add_tour(panel: bloodscreen.ui.Obj, content: bloodscreen.ui.Obj, list: b
     if step == .Layouts {
         let other = bloodscreen.ui.text(if list { "Show the desk" } else { "Show the list" })
         let swap = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), other, panel, bloodscreen.ui.Ui.sel(c"bloodscreenTourLayout:"))
+        bloodscreen.ui.Ui.set_accessibility_label(swap, other)
         bloodscreen.ui.Ui.release(other)
         let arrows = bloodscreen.ui.text("arrow.left.arrow.right")
         let nothing = bloodscreen.ui.text("")
@@ -645,7 +654,11 @@ priv fn mark(panel: bloodscreen.ui.Obj, content: bloodscreen.ui.Obj, step: blood
     for tag in tags {
         let .Some(view) = bloodscreen.ui.Ui.view_with_tag(content, tag) else { continue }
         let f = if step == .Awake { card_frame(bloodscreen.ui.Ui.bounds(content).w) } else { bloodscreen.ui.Ui.frame(view) }
-        let ring = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: f.x - 5.0, y: f.y - 2.0, w: f.w + 10.0, h: f.h + 4.0 })
+        // The list's small sliders stand close together, each behind its symbol.
+        let small = step == .Levels && f.w < 60.0
+        let left = if small { 23.0 } else { 5.0 }
+        let right = if small { 2.0 } else { 5.0 }
+        let ring = bloodscreen.ui.Ui.init_frame(bloodscreen.ui.Ui.alloc(bloodscreen.ui.Ui.class(c"NSBox")), bloodscreen.stage.Rect { x: f.x - left, y: f.y - 2.0, w: f.w + left + right, h: f.h + 4.0 })
         bloodscreen.ui.Ui.set_box_type(ring, 4)
         bloodscreen.ui.Ui.set_border_width(ring, 2.0)
         bloodscreen.ui.Ui.set_border_color(ring, red())
@@ -665,11 +678,15 @@ priv fn monitors(panel: bloodscreen.ui.Obj) -> Vec<u32> needs { bloodscreen.ui.U
 
 priv fn monitor_count(panel: bloodscreen.ui.Obj) -> u64 needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } { monitors(panel).len() }
 
-/// `wanted` if it is a monitor, else the first monitor there is.
+/// `wanted` if it is a monitor with something to set, else the first such monitor.
 priv fn monitor_near(panel: bloodscreen.ui.Obj, wanted: u32) -> u32 needs { bloodscreen.ui.Ui, bloodscreen.native.Cf, bloodscreen.native.Cg, bloodscreen.backlight.Loader, bloodscreen.backlight.Calls, bloodscreen.output.Calls } {
-    let all = monitors(panel)
-    for id in all { if id == wanted { return wanted } }
-    if all.is_empty() { wanted } else { all[0] }
+    let first: Option<u32> = .None
+    for s in bloodscreen.desk.visible(panel, .None) {
+        if s.builtin || s.levels.is_empty() { continue }
+        if s.id == wanted { return wanted }
+        if first is .None { first = .Some(s.id) }
+    }
+    first ?? wanted
 }
 
 /// Draws the panel anew for the display it shows now.

@@ -217,14 +217,14 @@ pub fn tend(panel: bloodscreen.ui.Obj) needs { bloodscreen.ui.Ui, Power, bloodsc
         stop(panel)
         match why {
             .Time => {}
-            .Battery => bloodscreen.menubar.inform(c"Keep awake was turned off because the battery is low.")
-            .Heat => bloodscreen.menubar.inform(c"Keep awake was turned off because the Mac got too hot.")
+            .Battery => bloodscreen.menubar.inform(c"Keep Mac awake was turned off because the battery is low.")
+            .Heat => bloodscreen.menubar.inform(c"Keep Mac awake was turned off because the Mac got too hot.")
         }
         return
     }
     if bloodscreen.ui.number(panel, c"awake_hold") == 0 {
         let kind = bloodscreen.native.Cf.string(0, c"PreventUserIdleSystemSleep", bloodscreen.native.UTF8)
-        let reason = bloodscreen.native.Cf.string(0, c"Keep awake is on in BloodScreen", bloodscreen.native.UTF8)
+        let reason = bloodscreen.native.Cf.string(0, c"Keep Mac awake is on in BloodScreen", bloodscreen.native.UTF8)
         let id: u32 = 0
         let held = Power.hold(kind, 255, reason, mut id)
         bloodscreen.native.Cf.release(reason)

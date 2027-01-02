@@ -93,7 +93,7 @@ pub fn fill(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, top: f64) needs
     let rows: [(str, str); 4] = [
         ("↑ ↓ ← →", "Change the selected display's brightness"),
         ("⇥", "Select the next display"),
-        ("Space", "Show the selected display's controls"),
+        ("Space", "Show the selected display's controls (desk only)"),
         ("Esc", "Close the panel"),
     ]
     for (face, does) in rows {

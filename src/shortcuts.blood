@@ -177,7 +177,10 @@ pub fn field_draw(this: bloodscreen.ui.Obj, _cmd: bloodscreen.ui.Sel) {
         bloodscreen.ui.Ui.stroke(shape)
         let now = bloodscreen.settings.shortcut_label(bloodscreen.ui.number(this, c"action"))
         let words = if recording { "Press the keys" } else if now.is_empty() { "Add shortcut" } else { now.clone() }
-        let color = if recording || now.is_empty() { bloodscreen.ui.Ui.secondary_color(colors) } else { bloodscreen.ui.Ui.label_color(colors) }
+        let spoken = bloodscreen.ui.text(if now.is_empty() && !recording { "None" } else { words.clone() })
+        bloodscreen.ui.Ui.set_accessibility_value(this, spoken)
+        bloodscreen.ui.Ui.release(spoken)
+        let color = if recording || now.is_empty() { bloodscreen.ui.Ui.faded(bloodscreen.ui.Ui.label_color(colors), 0.65) } else { bloodscreen.ui.Ui.label_color(colors) }
         bloodscreen.menubar.write_centered(words, color, bloodscreen.stage.Rect { x: 4.0, y: b.h / 2.0 - 8.5, w: b.w - 8.0, h: 17.0 })
     }
 }
