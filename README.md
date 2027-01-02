@@ -21,6 +21,10 @@ Needs macOS 15 or newer on Apple Silicon.
 
 Dimming, extra brightness, sharper text and keeping awake end with the app, so quitting it always brings back the normal picture and lets the Mac sleep. Built-in brightness and sharper text use parts of macOS that Apple doesn't document, so a macOS update can break them.
 
+## Something not working?
+
+[Open an issue](https://github.com/danielgtmn/BloodScreen/issues/new) and say which Mac, macOS version and monitor you have. Please report security problems [privately](SECURITY.md).
+
 ## Build
 
 Needs Blood 0.0.30 and the Xcode Command Line Tools.
