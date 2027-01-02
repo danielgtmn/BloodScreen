@@ -5,8 +5,9 @@ priv const WIDTH: f64 = 460.0
 priv const PAD: f64 = 28.0
 priv const ROW: f64 = 36.0
 priv const PANEL_ROW: f64 = 30.0
+priv const TOP: f64 = 51.0
 
-pub fn height(welcome: bool) -> f64 { (if welcome { 76.0 } else { 58.0 }) + 62.0 + 46.0 + 4.0 * ROW + 32.0 + 42.0 + 4.0 * PANEL_ROW + 72.0 }
+pub fn height(welcome: bool) -> f64 { (if welcome { 76.0 } else { 58.0 }) + TOP + 46.0 + 4.0 * ROW + 32.0 + 42.0 + 4.0 * PANEL_ROW + 72.0 }
 
 priv fn font(size: f64, weight: f64) -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.font(bloodscreen.ui.Ui.class(c"NSFont"), size, weight) }
 priv fn strong() -> bloodscreen.ui.Obj needs { bloodscreen.ui.Ui } { bloodscreen.ui.Ui.label_color(bloodscreen.ui.Ui.class(c"NSColor")) }
@@ -63,14 +64,14 @@ priv fn add_permission(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, y: f
     let t = bloodscreen.ui.text("Allow…")
     let button = bloodscreen.ui.Ui.push_button(bloodscreen.ui.Ui.class(c"NSButton"), t, panel, bloodscreen.ui.Ui.sel(c"bloodscreenAllow:"))
     bloodscreen.ui.Ui.release(t)
-    bloodscreen.ui.Ui.set_frame(button, bloodscreen.stage.Rect { x: WIDTH - PAD - 84.0, y: y + 10.0, w: 90.0, h: 32.0 })
+    bloodscreen.settings.place_button(button, bloodscreen.stage.Rect { x: WIDTH - PAD - 90.0, y: y + 10.0, w: 90.0, h: 32.0 })
     bloodscreen.ui.Ui.add_subview(view, button)
     false
 }
 
 /// Fills `view`, which is `height` tall, from `top` down.
 pub fn fill(view: bloodscreen.ui.Obj, panel: bloodscreen.ui.Obj, top: f64) needs { bloodscreen.ui.Ui, bloodscreen.keys.Tap } {
-    let y = top - 62.0
+    let y = top - TOP
     let works = add_permission(view, panel, y)
 
     y = y - 46.0

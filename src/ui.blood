@@ -143,6 +143,9 @@ pub extern service Ui {
     @objc("setAppearance:") fn set_appearance(app: Obj, look: Obj)
     @objc("setDelegate:") fn set_delegate(app: Obj, delegate: Obj)
     @objc("window") fn window(view: Obj) -> Option<Obj>
+    @objc("firstResponder") fn focused(window: Obj) -> Option<Obj>
+    @objc("frameForAlignmentRect:") fn outer_frame(view: Obj, move shape: bloodscreen.stage.Rect) -> bloodscreen.stage.Rect
+    @objc("setSegmentDistribution:") fn set_distribution(tabs: Obj, kind: i64)
     @objc("makeFirstResponder:") fn focus(window: Obj, view: Obj) -> bool
     @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(w: Obj, move frame: bloodscreen.stage.Rect, style: u64, backing: u64, later: bool) -> Obj
     @objc("setReleasedWhenClosed:") fn set_released_when_closed(w: Obj, on: bool)
