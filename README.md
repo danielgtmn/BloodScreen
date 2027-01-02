@@ -5,7 +5,7 @@
 Open-source display control for the macOS menu bar, written in [Blood](https://github.com/anomalyco/blood).
 Needs macOS 15 or newer on Apple Silicon.
 
-**[Download BloodScreen](https://github.com/danielgtmn/BloodScreen/releases/latest/download/BloodScreen.zip)**, move it to your Applications folder and start it. It keeps itself up to date.
+**[Download BloodScreen](https://github.com/danielgtmn/BloodScreen/releases/latest/download/BloodScreen.dmg)**, open it, drag the app into your Applications folder and start it there. It keeps itself up to date.
 
 ## What it does
 
