@@ -19,3 +19,5 @@ jobs:
       - run: blood test
       - name: Build the app
         run: scripts/bundle.sh
+      - name: Build the installer
+        run: scripts/installer.sh

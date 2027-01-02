@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2027-01-02
+* **Update**: A disk image to install from — [releases/releasing](/releases/releasing.md).
 * **Update**: The app has an accent color — [architecture/panel](/architecture/panel.md).
 * **Update**: Keeping the Mac awake has a card and a switch — [architecture/keep-awake](/architecture/keep-awake.md).
 * **Creation**: Keeping the Mac awake, with the lid closed too — [architecture/keep-awake](/architecture/keep-awake.md).

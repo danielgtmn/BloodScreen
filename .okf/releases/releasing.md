@@ -30,9 +30,18 @@ sources:
 2. Checks, lints, tests and builds on macOS 26. An older SDK gives controls an older look.
 3. Signs with Developer ID, has Apple notarise the app, and attaches the ticket.[^release-sh]
 4. Makes small updates from the last versions and the signed `appcast.xml`.
+   Then `BloodScreen.dmg` to install from, which Apple notarises as well.
 5. Publishes the release, then the [page](https://danielgtmn.github.io/BloodScreen/), which takes `appcast.xml` from the latest release.[^page-yml]
 
 Started by hand, the workflow does everything but publish and keeps the result for seven days.
+
+# The installer
+
+`scripts/installer.sh` puts the app, a link to Applications, the picture and the Finder's layout into a disk image. Picture and layout are made by `scripts/installer-look.sh` and kept in `assets/installer/`. The layout finds the picture by the volume's name and the file's path, so neither can change without making it anew.
+
+- The names of the icons stand on red, as the Finder writes them black or white depending on the appearance, and both are readable there.
+- It is made after `appcast.xml`. Beside the zips, `generate_appcast` would take it for another version.
+- The zips stay: installed apps update from them, and `BloodScreen.zip` is linked from elsewhere.
 
 # Keys
 
