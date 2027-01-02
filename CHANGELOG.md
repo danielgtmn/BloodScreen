@@ -1,5 +1,9 @@
 # Changes
 
+## 1.2.3
+
+- BloodScreen now comes as a disk image: open it and drag the app into your Applications folder
+
 ## 1.2.2
 
 - Sliders, switches and buttons are red like the rest of the app. If you picked an accent color in System Settings, they use that

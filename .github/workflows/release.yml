@@ -87,7 +87,7 @@ jobs:
           cd build/release
           # Under a fixed name as well, so a link to the latest download never changes.
           cp "BloodScreen-$VERSION.zip" BloodScreen.zip
-          set -- "BloodScreen-$VERSION.zip" BloodScreen.zip appcast.xml
+          set -- BloodScreen.dmg "BloodScreen-$VERSION.zip" BloodScreen.zip appcast.xml
           for delta in "BloodScreen$VERSION-"*.delta; do [ ! -f "$delta" ] || set -- "$@" "$delta"; done
           gh release create "v$VERSION" --verify-tag --title "BloodScreen $VERSION" --notes-file "BloodScreen-$VERSION.md" "$@"
       - name: Forget the keys
